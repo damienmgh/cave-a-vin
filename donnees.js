@@ -144,6 +144,7 @@ function sourceDemo() {
   V("Côte aux Merles", "Domaine Rensonnet", "Côtes de Sambre et Meuse", "Wallonie", "Belgique", an - 3, "blanc", 3, "Casier C3", an - 1, an + 1, 19);
   V("Brut Réserve", "Veuve Montclar", "Champagne", "Champagne", "France", null, "bulles", 8, "Casier D1", null, null, 34);
   V("Aube Claire", "Mas Peyrolles", "Tavel", "Rhône", "France", an - 2, "rose", 2, "Frigo", an - 1, an, 13);
+  V("Peaux Dorées", "Domaine Lestrange", "Vin de France", "Alsace", "France", an - 2, "orange", 3, "Casier C4", an - 1, an + 2, 23, { cepages: "Gewurztraminer" });
   V("Grains d'Octobre", "Château Vermeil", "Sauternes", "Bordeaux", "France", an - 14, "doux", 2, "Casier D4", an - 6, an + 15, 42, { format_cl: 37.5 });
   const d = V("Riserva", "Podere Scarlini", "Chianti Classico", "Toscane", "Italie", an - 9, "rouge", 0, "Casier A1", an - 4, an, 24, { cepages: "Sangiovese" });
   G(a, 16.5, "Cerise noire et sous-bois, tanins fondus. Ouvrir une heure avant.", "Magret de canard", 40);

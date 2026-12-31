@@ -10,7 +10,7 @@
   --fond: #E9EFEB; --surface: #FBFDFC; --trait: #C6D3CC;
   --encre: #13241D; --encre-2: #4C6157;
   --action: #1E6049; --sur-action: #FFFFFF; --alerte: #9A1F3A;
-  --rouge: #7A1532; --blanc: #E3CF6B; --rose: #EDA59B; --bulles: #C9D7A6; --doux: #D08F24; --fortifie: #54281B;
+  --rouge: #7A1532; --blanc: #E3CF6B; --rose: #EDA59B; --orange: #DB6B2C; --bulles: #C9D7A6; --doux: #D08F24; --fortifie: #54281B;
 }
 :root[data-theme=sombre] { color-scheme: dark;
   --verre: #0F2A21; --fond: #0C1B16; --surface: #142A22; --trait: #2C473C;
@@ -53,6 +53,7 @@ button { cursor: pointer; }
   font-weight: 700; font-size: 1.1rem; font-variant-numeric: tabular-nums;
   box-shadow: inset 0 0 0 3px var(--c), inset 0 0 0 4.5px color-mix(in srgb, var(--t) 45%, transparent); }
 .c-blanc { --c: var(--blanc); --t: #2b2508; } .c-rose { --c: var(--rose); --t: #3a1410; }
+.c-orange { --c: var(--orange); --t: #2a0f02; }
 .c-bulles { --c: var(--bulles); --t: #1f2a0d; } .c-doux { --c: var(--doux); --t: #241603; }
 .c-fortifie { --c: var(--fortifie); }
 .c-vide { --c: transparent; --t: var(--encre-2); box-shadow: inset 0 0 0 1.5px var(--trait); }
@@ -62,8 +63,11 @@ button { cursor: pointer; }
 .couleurs button[aria-pressed=true] { background: rgb(255 255 255 / .16); font-weight: 700; }
 
 /* Recherche et filtres */
-.outils { display: grid; grid-template-columns: 1fr auto; gap: .6rem; margin-bottom: .75rem; }
+.outils { display: grid; grid-template-columns: 1fr 1fr; gap: .6rem; margin-bottom: .75rem; }
 .champ, .outils input, .outils select { width: 100%; min-height: 48px; padding: .6rem .8rem; border: 1px solid var(--trait); border-radius: .5rem; background: var(--surface); }
+.outils label:first-child { grid-column: 1 / -1; }
+.outils select.actif { border: 2px solid var(--action); font-weight: 700; }
+@media (min-width: 40rem) { .outils { grid-template-columns: 2fr 1fr 1fr; } .outils label:first-child { grid-column: auto; } }
 .onglets { display: flex; gap: 1.25rem; border-bottom: 1px solid var(--trait); overflow-x: auto; scrollbar-width: none; }
 .onglets button { background: none; border: 0; border-bottom: 3px solid transparent; padding: .6rem 0; min-height: 44px; color: var(--encre-2); white-space: nowrap; }
 .onglets button[aria-pressed=true] { color: var(--encre); font-weight: 700; border-color: var(--action); }

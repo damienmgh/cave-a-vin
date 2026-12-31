@@ -1,10 +1,11 @@
 "use strict";
-const COULEURS = { rouge: "Rouge", blanc: "Blanc", rose: "Rosé", bulles: "Bulles", doux: "Doux", fortifie: "Fortifié" };
+const COULEURS = { rouge: "Rouge", blanc: "Blanc", rose: "Rosé", orange: "Orange", bulles: "Bulles", doux: "Doux", fortifie: "Fortifié" };
 const TYPES_PHOTO = { avant: "Étiquette avant", arriere: "Étiquette arrière", autre: "Autre photo" };
 const MOTIFS = { achat: "Entrée", bue: "Bue", offerte: "Offerte", perdue: "Perdue ou cassée", correction: "Correction" };
 
 // La plus récente en premier : elle donne le numéro affiché sur l'écran principal.
 const VERSIONS = [
+  { numero: "1.2", date: "2026-12-31", nouveautes: ["Filtre par couleur à côté de la recherche", "Couleur orange, pour les blancs de macération"] },
   { numero: "1.1", date: "2026-12-31", nouveautes: ["Onglet Paramètres, avec mode automatique, clair ou sombre", "Suivi des sauvegardes et changement du mot de passe", "Numéro de version et nouveautés sur l'écran principal", "Mises à jour prises en compte dès l'ouverture suivante"] },
   { numero: "1.0", date: "2026-12-31", nouveautes: ["Stock par couleur, entrées, sorties et historique", "Plusieurs photos par vin", "Lecture d'étiquette", "Notes de dégustation", "Impression de la liste et des fiches", "Consultation sans réseau", "Sauvegarde chaque dimanche"] }
 ];
@@ -135,13 +136,15 @@ function ecranCave() {
     `<main class="page">${bandeau()}
     <div class="outils">
       <label><span class="lecteur">Rechercher</span><input type="search" id="recherche" placeholder="Rechercher un vin" value="${esc(filtre.texte)}"></label>
+      <label><span class="lecteur">Couleur</span><select id="couleur"><option value="">Toutes les couleurs</option>${Object.entries(COULEURS).map(([c, t]) => `<option value="${c}" ${filtre.couleur === c ? "selected" : ""}>${t}</option>`).join("")}</select></label>
       <label><span class="lecteur">Trier par</span><select id="tri">
-        ${[["nom", "Nom"], ["millesime", "Millésime"], ["boire", "À boire d'abord"], ["emplacement", "Emplacement"], ["recent", "Ajout récent"]].map(([k, t]) => `<option value="${k}" ${filtre.tri === k ? "selected" : ""}>${t}</option>`).join("")}
+        ${[["nom", "Tri : nom"], ["millesime", "Tri : millésime"], ["boire", "Tri : à boire d'abord"], ["emplacement", "Tri : emplacement"], ["recent", "Tri : ajout récent"]].map(([k, t]) => `<option value="${k}" ${filtre.tri === k ? "selected" : ""}>${t}</option>`).join("")}
       </select></label></div>
     <div class="onglets" role="group" aria-label="Afficher">
       ${[["stock", "En cave"], ["boire", "À boire vite"], ["fini", "Terminés"]].map(([k, t]) => `<button data-vue="${k}" aria-pressed="${filtre.vue === k}">${t}</button>`).join("")}
     </div>
     <div id="liste"></div></main>${barre("cave")}`;
+  montrerFiltre();
   liste();
 }
 
@@ -591,18 +594,26 @@ const formulaires = {
 };
 
 /* ---------- Événements ---------- */
+// Les pastilles et le menu commandent le même filtre.
+function montrerFiltre() {
+  document.querySelectorAll("[data-couleur]").forEach(x => x.setAttribute("aria-pressed", x.dataset.couleur === filtre.couleur));
+  const menu = document.getElementById("couleur");
+  menu.value = filtre.couleur;
+  menu.classList.toggle("actif", !!filtre.couleur);
+}
 document.addEventListener("click", e => {
   const b = e.target.closest("[data-action],[data-couleur],[data-vue]");
   if (!b) return;
   if (b.dataset.action) return actions[b.dataset.action](b);
   if (b.dataset.couleur) filtre.couleur = filtre.couleur === b.dataset.couleur ? "" : b.dataset.couleur;
   if (b.dataset.vue) filtre.vue = b.dataset.vue;
-  document.querySelectorAll("[data-couleur]").forEach(x => x.setAttribute("aria-pressed", x.dataset.couleur === filtre.couleur));
+  montrerFiltre();
   document.querySelectorAll("[data-vue]").forEach(x => x.setAttribute("aria-pressed", x.dataset.vue === filtre.vue));
   liste();
 });
 document.addEventListener("input", e => {
   if (e.target.id === "recherche") { filtre.texte = e.target.value; liste(); }
+  if (e.target.id === "couleur") { filtre.couleur = e.target.value; montrerFiltre(); liste(); }
   if (e.target.id === "tri") { filtre.tri = e.target.value; liste(); }
 });
 document.addEventListener("change", e => {
