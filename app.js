@@ -136,7 +136,7 @@ function ecranCave() {
     `<main class="page">${bandeau()}
     <div class="outils">
       <label><span class="lecteur">Rechercher</span><input type="search" id="recherche" placeholder="Rechercher un vin" value="${esc(filtre.texte)}"></label>
-      <label><span class="lecteur">Couleur</span><select id="couleur"><option value="">Toutes les couleurs</option>${Object.entries(COULEURS).map(([c, t]) => `<option value="${c}" ${filtre.couleur === c ? "selected" : ""}>${t}</option>`).join("")}</select></label>
+      <label><span class="lecteur">Couleur</span><select id="couleur"><option value="">Couleur</option>${Object.entries(COULEURS).map(([c, t]) => `<option value="${c}" ${filtre.couleur === c ? "selected" : ""}>${t}</option>`).join("")}</select></label>
       <label><span class="lecteur">Trier par</span><select id="tri">
         ${[["nom", "Tri : nom"], ["millesime", "Tri : millésime"], ["boire", "Tri : à boire d'abord"], ["emplacement", "Tri : emplacement"], ["recent", "Tri : ajout récent"]].map(([k, t]) => `<option value="${k}" ${filtre.tri === k ? "selected" : ""}>${t}</option>`).join("")}
       </select></label></div>
