@@ -33,6 +33,19 @@ function sourceSupabase({ url, cle }) {
     async connecter(email, motDePasse) {
       uid = verifier(await sb.auth.signInWithPassword({ email, password: motDePasse })).user.id;
     },
+    async changerMotDePasse(actuel, nouveau) {
+      const { data } = await sb.auth.getSession();
+      if (!data.session) throw new Error("Session expirée. Reconnectez-vous.");
+      const essai = await sb.auth.signInWithPassword({ email: data.session.user.email, password: actuel });
+      if (essai.error) throw estReseau(essai.error) ? essai.error : new Error("Le mot de passe actuel est incorrect.");
+      const { error } = await sb.auth.updateUser({ password: nouveau, current_password: actuel });
+      if (error?.code === "same_password") throw new Error("Le nouveau mot de passe doit être différent de l'actuel.");
+      if (error?.code === "weak_password") throw new Error("Mot de passe refusé : trop faible.");
+      if (error) throw error;
+    },
+    async sauvegardes() {
+      return verifier(await sb.from("sauvegardes").select("*").order("created_at", { ascending: false }).limit(20));
+    },
     async deconnecter() {
       await sb.auth.signOut({ scope: "local" });
       localStorage.removeItem(COPIE);
@@ -164,6 +177,9 @@ function sourceDemo() {
     demo: true,
     async session() { return "connecte"; },
     async deconnecter() {},
+    async sauvegardes() {
+      return [3, 10, 17, 24].map((j, i) => ({ created_at: jour(j), reussie: i !== 2, vins: 9, bouteilles: 41 + i, degustations: 4, photos: 18, lien: null }));
+    },
     memoriser() {},
     async charger() { await Promise.all([400, 600, 700].map(p => document.fonts.load(`${p} 30px 'Bricolage Grotesque'`))).catch(() => {}); return { ...structuredClone(base), horsLigne: false }; },
     async ajouter(table, ligne) {

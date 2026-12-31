@@ -3,6 +3,12 @@ const COULEURS = { rouge: "Rouge", blanc: "Blanc", rose: "Rosé", bulles: "Bulle
 const TYPES_PHOTO = { avant: "Étiquette avant", arriere: "Étiquette arrière", autre: "Autre photo" };
 const MOTIFS = { achat: "Entrée", bue: "Bue", offerte: "Offerte", perdue: "Perdue ou cassée", correction: "Correction" };
 
+// La plus récente en premier : elle donne le numéro affiché sur l'écran principal.
+const VERSIONS = [
+  { numero: "1.1", date: "2026-12-31", nouveautes: ["Onglet Paramètres, avec mode automatique, clair ou sombre", "Suivi des sauvegardes et changement du mot de passe", "Numéro de version et nouveautés sur l'écran principal", "Mises à jour prises en compte dès l'ouverture suivante"] },
+  { numero: "1.0", date: "2026-12-31", nouveautes: ["Stock par couleur, entrées, sorties et historique", "Plusieurs photos par vin", "Lecture d'étiquette", "Notes de dégustation", "Impression de la liste et des fiches", "Consultation sans réseau", "Sauvegarde chaque dimanche"] }
+];
+
 const cfg = window.CAVE_CONFIG || {};
 const source = cfg.url && cfg.cle ? sourceSupabase(cfg) : sourceDemo();
 const app = document.getElementById("app");
@@ -98,7 +104,8 @@ function barre(ici) {
   return `<nav class="barre" aria-label="Navigation"><div>
     <a href="#cave" ${ici === "cave" ? 'aria-current="page"' : ""}>Cave</a>
     <a href="#degustations" ${ici === "notes" ? 'aria-current="page"' : ""}>Dégustations</a>
-    <a class="bouton" href="#nouveau">Ajouter un vin</a></div></nav>`;
+    <a href="#parametres" ${ici === "parametres" ? 'aria-current="page"' : ""}>Paramètres</a>
+    <a class="bouton" href="#nouveau" aria-label="Ajouter un vin">Ajouter</a></div></nav>`;
 }
 const bandeau = () => D.horsLigne ? `<p class="bandeau">Pas de réseau : vous consultez la dernière copie de la cave. Les modifications attendront la connexion.</p>`
   : source.demo ? `<p class="bandeau">Cave de démonstration. Vos essais disparaissent quand vous fermez la page.</p>` : "";
@@ -120,7 +127,7 @@ function ecranCave() {
   const refs = D.vins.filter(v => v.quantite).length;
   const parCouleur = Object.keys(COULEURS).map(c => [c, D.vins.filter(v => v.couleur === c).reduce((s, v) => s + v.quantite, 0)]).filter(([, n]) => n);
   app.innerHTML = tete(`
-    <div class="ligne enseigne"><span>La cave de Damien</span>${source.demo ? "" : `<button class="lien" data-action="quitter">Se déconnecter</button>`}</div>
+    <div class="ligne enseigne"><span>La cave de Damien <button class="lien version" data-action="versions" aria-label="Version ${VERSIONS[0].numero}, voir les nouveautés">v${VERSIONS[0].numero}</button></span></div>
     <h1>${bouteilles(total)}</h1>
     <div class="ligne"><p>${nb(refs)} vin${refs > 1 ? "s" : ""} différent${refs > 1 ? "s" : ""} en cave</p>${refs ? `<a class="lien" href="#imprimer">Imprimer la liste</a>` : ""}</div>
     <div class="couleurs" role="group" aria-label="Filtrer par couleur">${parCouleur.map(([c, n]) =>
@@ -217,6 +224,38 @@ function ecranNotes() {
     `<main class="page">${bandeau()}${notes.length ? `<ul class="notes">${notes.map(n => ligneNote(n, true)).join("")}</ul>`
       : `<div class="vide"><h2>Pas encore de note</h2><p>Ouvrez la fiche d'un vin, puis « Ajouter une note ».</p></div>`}</main>${barre("notes")}`;
 }
+const THEMES = { auto: ["Automatique", "Suit le réglage du téléphone ou de l'ordinateur"], clair: ["Clair", ""], sombre: ["Sombre", ""] };
+function ecranParametres() {
+  const choix = THEME.lire();
+  app.innerHTML = tete("<h1>Paramètres</h1>") + `<main class="page">${bandeau()}
+    <fieldset class="bloc themes"><legend>Apparence</legend>${Object.entries(THEMES).map(([k, [t, aide]]) =>
+      `<label class="case"><input type="radio" name="theme" value="${k}" ${choix === k ? "checked" : ""}><span>${t}${aide ? `<small>${aide}</small>` : ""}</span></label>`).join("")}
+      <p class="doux-texte">Ce choix vaut pour cet appareil. L'impression reste en noir sur blanc.</p></fieldset>
+    <section class="bloc"><h2>Sauvegardes</h2><div id="sauvegardes"><p class="doux-texte">Chargement…</p></div></section>
+    <section class="bloc"><h2>Version</h2><p>${VERSIONS[0].numero}, du ${dateFr(VERSIONS[0].date)}</p><button class="lien" data-action="versions">Voir les nouveautés</button></section>
+    ${source.demo ? "" : `<section class="bloc"><h2>Compte</h2><div class="actions"><button class="bouton second" data-action="mot-de-passe">Changer le mot de passe</button><button class="bouton second" data-action="quitter">Se déconnecter</button></div></section>`}
+    </main>${barre("parametres")}`;
+  vueSauvegardes();
+}
+
+async function vueSauvegardes() {
+  const zone = document.getElementById("sauvegardes");
+  let liste;
+  try { liste = await source.sauvegardes(); }
+  catch (e) { console.error(e); zone.innerHTML = `<p class="doux-texte">${estReseau(e) ? "Pas de réseau : le suivi des sauvegardes s'affichera une fois connecté." : "Le suivi des sauvegardes n'est pas disponible."}</p>`; return; }
+  const bonne = liste.find(s => s.reussie);
+  const jours = bonne && Math.floor((Date.now() - new Date(bonne.created_at)) / 864e5);
+  const quand = jours === 0 ? "aujourd'hui" : jours === 1 ? "hier" : `il y a ${jours} jours`;
+  // Une par semaine : au-delà de huit jours, il en manque une.
+  const alerte = !bonne ? "Aucune sauvegarde réussie pour l'instant." : jours > 8 ? "La sauvegarde de la semaine manque. Vérifiez l'onglet Actions du dépôt GitHub."
+    : !liste[0].reussie ? "La dernière tentative a échoué. La sauvegarde précédente reste disponible." : "";
+  zone.innerHTML = `${bonne ? `<p>Dernière sauvegarde réussie : <b>${quand}</b></p>` : ""}${alerte ? `<p class="etat urgent">${alerte}</p>` : ""}
+    <p class="doux-texte">Automatique chaque dimanche matin, dans votre dépôt GitHub privé.</p>
+    ${liste.length ? `<ul class="notes sauvegardes">${liste.map(s => `<li><div>${dateFr(s.created_at)}, ${new Date(s.created_at).toLocaleTimeString("fr-BE", { hour: "2-digit", minute: "2-digit" })}
+      <br><span class="doux-texte">${s.reussie ? `${bouteilles(s.bouteilles)}, ${nb(s.vins)} fiche${s.vins > 1 ? "s" : ""}, ${nb(s.photos)} photo${s.photos > 1 ? "s" : ""}, ${nb(s.degustations)} note${s.degustations > 1 ? "s" : ""}` : "Copie incomplète ou absente"}</span></div>
+      <div class="droite"><span class="etat ${s.reussie ? "" : "urgent"}">${s.reussie ? "Réussie" : "Échec"}</span>${/^https:\/\/github\.com\//.test(s.lien || "") ? `<br><a class="lien" href="${esc(s.lien)}" target="_blank" rel="noopener">Détail</a>` : ""}</div></li>`).join("")}</ul>` : ""}`;
+}
+
 const COLONNES = { couleur: "Couleur", emplacement: "Emplacement", region: "Région", "": "Aucun regroupement" };
 let impression = { groupe: "couleur", prix: false };
 const garde = v => v.boire_de && v.boire_a ? `${v.boire_de} à ${v.boire_a}` : v.boire_de ? `dès ${v.boire_de}` : v.boire_a ? `jusqu'en ${v.boire_a}` : "";
@@ -427,6 +466,12 @@ const actions = {
   },
   retour: () => history.length > 1 ? history.back() : (location.hash = "#cave"),
   fermer: () => dialogue.close(),
+  "mot-de-passe": () => ouvrir(`<h2>Changer le mot de passe</h2><form data-form="motdepasse">
+    <label>Mot de passe actuel<input class="champ" type="password" name="actuel" autocomplete="current-password" required></label>
+    <label>Nouveau mot de passe<small>10 caractères au minimum</small><input class="champ" type="password" name="nouveau" autocomplete="new-password" minlength="10" required></label>
+    <label>Répéter le nouveau mot de passe<input class="champ" type="password" name="encore" autocomplete="new-password" required></label>
+    <p class="erreur" role="alert"></p><div class="actions"><button class="bouton">Changer le mot de passe</button>${fermer}</div></form>`),
+  versions: () => ouvrir(`<h2>Notes de version</h2>${VERSIONS.map(v => `<section class="notes-version"><h3>Version ${v.numero}</h3><p class="doux-texte">${dateFr(v.date)}</p><ul>${v.nouveautes.map(n => `<li>${esc(n)}</li>`).join("")}</ul></section>`).join("")}<div class="actions"><button class="bouton" data-action="fermer">Fermer</button></div>`),
   async quitter() {
     if (!await confirmer("Se déconnecter ?", "La copie locale de la cave sera effacée de cet appareil. Vos données restent en ligne.", "Se déconnecter")) return;
     await source.deconnecter(); connecte = false; ecranConnexion();
@@ -497,6 +542,13 @@ const actions = {
 };
 
 const formulaires = {
+  async motdepasse(f, x) {
+    const zone = f.querySelector(".erreur");
+    if (x.nouveau !== x.encore) return (zone.textContent = "Les deux saisies du nouveau mot de passe sont différentes.");
+    try { await source.changerMotDePasse(x.actuel, x.nouveau); }
+    catch (e) { console.error(e); return (zone.textContent = estReseau(e) ? "Pas de réseau. Le mot de passe n'a pas changé." : e.message); }
+    dialogue.close(); dire("Mot de passe changé");
+  },
   async connexion(f, x) {
     try { await source.connecter(x.email.trim(), x.mdp); await demarrer(); }
     catch (e) { console.error(e); f.querySelector(".erreur").textContent = estReseau(e) ? "Pas de réseau, ou adresse du projet incorrecte." : "Email ou mot de passe incorrect."; }
@@ -555,6 +607,7 @@ document.addEventListener("input", e => {
 });
 document.addEventListener("change", e => {
   if (e.target.matches("[data-form=vin] select")) e.target.dataset.saisi = "1";
+  if (e.target.name === "theme") THEME.choisir(e.target.value);
   if (e.target.id === "imp-groupe") impression.groupe = e.target.value;
   if (e.target.id === "imp-prix") impression.prix = e.target.checked;
   if (e.target.id.startsWith("imp-")) document.getElementById("feuille").innerHTML = feuilleListe();
@@ -577,7 +630,7 @@ function afficher() {
   const memeEcran = routeActuelle === location.hash, y = scrollY;
   if (routeActuelle.match(/^(#cave)?$/) && !memeEcran) defilementCave = y;
   if (!memeEcran) { prises.forEach(p => URL.revokeObjectURL(p.url)); prises = []; }
-  ({ cave: ecranCave, vin: () => ecranVin(id), nouveau: () => ecranFormulaire(), imprimer: () => ecranImpression(id), modifier: () => ecranFormulaire(id), degustations: ecranNotes }[route] || ecranCave)();
+  ({ cave: ecranCave, vin: () => ecranVin(id), nouveau: () => ecranFormulaire(), imprimer: () => ecranImpression(id), modifier: () => ecranFormulaire(id), degustations: ecranNotes, parametres: ecranParametres }[route] || ecranCave)();
   routeActuelle = location.hash;
   scrollTo(0, memeEcran ? y : route === "" || route === "cave" ? defilementCave : 0);
 }

@@ -9,6 +9,19 @@
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" href="icones/icone-192.png">
 <link rel="apple-touch-icon" href="icones/icone-192.png">
+<script>
+// Avant l'affichage, pour éviter un éclair de l'autre thème à l'ouverture.
+window.THEME = {
+  sombre: matchMedia("(prefers-color-scheme: dark)"),
+  lire() { try { return localStorage.getItem("cave-theme") || "auto"; } catch { return "auto"; } },
+  appliquer(choix = this.lire()) {
+    document.documentElement.dataset.theme = choix === "auto" ? (this.sombre.matches ? "sombre" : "clair") : choix;
+  },
+  choisir(choix) { try { localStorage.setItem("cave-theme", choix); } catch { /* choix valable jusqu'à la fermeture */ } this.appliquer(choix); }
+};
+THEME.appliquer();
+THEME.sombre.addEventListener("change", () => THEME.appliquer());
+</script>
 <link rel="stylesheet" href="styles.css">
 </head>
 <body>
