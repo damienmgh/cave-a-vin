@@ -1,0 +1,603 @@
+"use strict";
+const COULEURS = { rouge: "Rouge", blanc: "Blanc", rose: "Rosé", bulles: "Bulles", doux: "Doux", fortifie: "Fortifié" };
+const TYPES_PHOTO = { avant: "Étiquette avant", arriere: "Étiquette arrière", autre: "Autre photo" };
+const MOTIFS = { achat: "Entrée", bue: "Bue", offerte: "Offerte", perdue: "Perdue ou cassée", correction: "Correction" };
+
+const cfg = window.CAVE_CONFIG || {};
+const source = cfg.url && cfg.cle ? sourceSupabase(cfg) : sourceDemo();
+const app = document.getElementById("app");
+const dialogue = document.getElementById("dialogue");
+const message = document.getElementById("message");
+
+let D = { vins: [], mouvements: [], degustations: [], photos: [], horsLigne: false };
+let filtre = { texte: "", couleur: "", vue: "stock", tri: "nom" };
+let prises = [];           // photos prises dans le formulaire, pas encore envoyées
+let connecte = false;
+
+/* ---------- Outils ---------- */
+const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+const nb = (n, d = 0) => Number(n).toLocaleString("fr-BE", { maximumFractionDigits: d });
+const euros = n => Number(n).toLocaleString("fr-BE", { style: "currency", currency: "EUR" });
+const bouteilles = n => `${nb(n)} bouteille${n > 1 ? "s" : ""}`;
+const dateFr = d => new Date(d.length === 10 ? d + "T12:00" : d).toLocaleDateString("fr-BE", { day: "numeric", month: "long", year: "numeric" });
+const aujourdhui = () => { const d = new Date(); return new Date(d - d.getTimezoneOffset() * 6e4).toISOString().slice(0, 10); };
+const simple = s => String(s ?? "").normalize("NFD").replace(/\p{M}/gu, "").toLowerCase();
+const de = (table, vinId) => D[table].filter(l => l.vin_id === vinId);
+const vinDe = id => D.vins.find(v => v.id === id);
+const titre = v => [v.nom, v.millesime].filter(Boolean).join(" ");
+const photosDe = id => { const o = Object.keys(TYPES_PHOTO); return de("photos", id).sort((a, b) => o.indexOf(a.type) - o.indexOf(b.type)); };
+
+function etat(v) {
+  const an = new Date().getFullYear();
+  if (v.boire_a && v.boire_a < an) return { cle: "passe", texte: `À boire avant ${v.boire_a}, dépassé`, classe: "urgent" };
+  if (v.boire_a === an) return { cle: "vite", texte: "À boire cette année", classe: "urgent" };
+  if (v.boire_de && v.boire_de > an) return { cle: "jeune", texte: `À attendre jusqu'en ${v.boire_de}`, classe: "jeune" };
+  if (v.boire_de || v.boire_a) return { cle: "pret", texte: v.boire_a ? `À boire jusqu'en ${v.boire_a}` : "Prêt à boire", classe: "" };
+  return null;
+}
+
+let minuterie;
+function dire(texte, action) {
+  clearTimeout(minuterie);
+  message.innerHTML = `<span>${esc(texte)}</span>`;
+  if (action) {
+    const b = document.createElement("button");
+    b.textContent = action.nom;
+    b.onclick = () => { message.hidden = true; action.faire(); };
+    message.append(b);
+  }
+  message.hidden = false;
+  minuterie = setTimeout(() => { message.hidden = true; }, action ? 9000 : 4500);
+}
+function expliquer(e) {
+  console.error(e);
+  if (estReseau(e)) return "Pas de réseau. Rien n'a été enregistré, réessayez une fois connecté.";
+  if (e?.code === "23514" || /insuffisant/i.test(e?.message)) return "Valeur refusée : vérifiez le stock et les années.";
+  return "Enregistrement impossible : " + (e?.message || "erreur inconnue");
+}
+
+const urls = new Map();
+function poserPhotos(racine = document) {
+  return Promise.all([...racine.querySelectorAll("img[data-photo]")].map(async img => {
+    const chemin = img.dataset.photo;
+    try {
+      if (!urls.has(chemin)) urls.set(chemin, source.lirePhoto(chemin).then(b => URL.createObjectURL(b)));
+      img.src = await urls.get(chemin);
+      await img.decode();
+    } catch { urls.delete(chemin); img.alt = "Photo indisponible"; }
+  }));
+}
+const VIDE = "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg'/%3E";
+const image = (p, alt, classe = "") => `<img class="${classe}" src="${VIDE}" alt="${esc(alt)}" ${p ? `data-photo="${esc(p.chemin)}"` : ""}>`;
+const capsule = (v, n = v.quantite) => `<span class="capsule c-${n ? v.couleur : "vide"}" aria-label="${bouteilles(n)}">${nb(n)}</span>`;
+
+async function reduire(fichier) {
+  const bmp = await createImageBitmap(fichier, { imageOrientation: "from-image" });
+  const k = Math.min(1, 1400 / Math.max(bmp.width, bmp.height));
+  const c = document.createElement("canvas");
+  c.width = Math.round(bmp.width * k); c.height = Math.round(bmp.height * k);
+  c.getContext("2d").drawImage(bmp, 0, 0, c.width, c.height);
+  bmp.close();
+  return new Promise((ok, non) => c.toBlob(b => b ? ok(b) : non(new Error("Photo illisible")), "image/jpeg", .78));
+}
+// Android : l'appareil photo n'apparaît pas toujours dans le sélecteur, d'où deux boutons distincts.
+function choisirPhoto(appareil) {
+  return new Promise(ok => {
+    const i = document.createElement("input");
+    i.type = "file"; i.accept = "image/*";
+    if (appareil) i.capture = "environment"; else i.multiple = true;
+    i.onchange = () => ok([...i.files]);
+    i.oncancel = () => ok([]);
+    i.click();
+  });
+}
+
+/* ---------- Écrans ---------- */
+function tete(contenu) { return `<header class="tete"><div>${contenu}</div></header>`; }
+function barre(ici) {
+  return `<nav class="barre" aria-label="Navigation"><div>
+    <a href="#cave" ${ici === "cave" ? 'aria-current="page"' : ""}>Cave</a>
+    <a href="#degustations" ${ici === "notes" ? 'aria-current="page"' : ""}>Dégustations</a>
+    <a class="bouton" href="#nouveau">Ajouter un vin</a></div></nav>`;
+}
+const bandeau = () => D.horsLigne ? `<p class="bandeau">Pas de réseau : vous consultez la dernière copie de la cave. Les modifications attendront la connexion.</p>`
+  : source.demo ? `<p class="bandeau">Cave de démonstration. Vos essais disparaissent quand vous fermez la page.</p>` : "";
+
+function ecranConnexion(erreur = "") {
+  app.innerHTML = `<main class="connexion"><div>
+    <div class="range" aria-hidden="true">${Object.keys(COULEURS).map(c => `<i class="capsule c-${c}"></i>`).join("")}</div>
+    <h1>La cave de Damien</h1>
+    <form data-form="connexion">
+      <label>Adresse email<input class="champ" type="email" name="email" autocomplete="username" required></label>
+      <label>Mot de passe<input class="champ" type="password" name="mdp" autocomplete="current-password" required></label>
+      <p class="erreur" role="alert">${esc(erreur)}</p>
+      <button class="bouton">Ouvrir la cave</button>
+    </form></div></main>`;
+}
+
+function ecranCave() {
+  const total = D.vins.reduce((s, v) => s + v.quantite, 0);
+  const refs = D.vins.filter(v => v.quantite).length;
+  const parCouleur = Object.keys(COULEURS).map(c => [c, D.vins.filter(v => v.couleur === c).reduce((s, v) => s + v.quantite, 0)]).filter(([, n]) => n);
+  app.innerHTML = tete(`
+    <div class="ligne enseigne"><span>La cave de Damien</span>${source.demo ? "" : `<button class="lien" data-action="quitter">Se déconnecter</button>`}</div>
+    <h1>${bouteilles(total)}</h1>
+    <div class="ligne"><p>${nb(refs)} vin${refs > 1 ? "s" : ""} différent${refs > 1 ? "s" : ""} en cave</p>${refs ? `<a class="lien" href="#imprimer">Imprimer la liste</a>` : ""}</div>
+    <div class="couleurs" role="group" aria-label="Filtrer par couleur">${parCouleur.map(([c, n]) =>
+      `<button data-couleur="${c}" aria-pressed="${filtre.couleur === c}"><span class="capsule c-${c}">${nb(n)}</span>${COULEURS[c]}</button>`).join("")}</div>`) +
+    `<main class="page">${bandeau()}
+    <div class="outils">
+      <label><span class="lecteur">Rechercher</span><input type="search" id="recherche" placeholder="Rechercher un vin" value="${esc(filtre.texte)}"></label>
+      <label><span class="lecteur">Trier par</span><select id="tri">
+        ${[["nom", "Nom"], ["millesime", "Millésime"], ["boire", "À boire d'abord"], ["emplacement", "Emplacement"], ["recent", "Ajout récent"]].map(([k, t]) => `<option value="${k}" ${filtre.tri === k ? "selected" : ""}>${t}</option>`).join("")}
+      </select></label></div>
+    <div class="onglets" role="group" aria-label="Afficher">
+      ${[["stock", "En cave"], ["boire", "À boire vite"], ["fini", "Terminés"]].map(([k, t]) => `<button data-vue="${k}" aria-pressed="${filtre.vue === k}">${t}</button>`).join("")}
+    </div>
+    <div id="liste"></div></main>${barre("cave")}`;
+  liste();
+}
+
+function liste() {
+  const mots = simple(filtre.texte).split(/\s+/).filter(Boolean);
+  const vins = D.vins.filter(v => {
+    if (filtre.couleur && v.couleur !== filtre.couleur) return false;
+    if (filtre.vue === "fini" ? v.quantite : !v.quantite) return false;
+    if (filtre.vue === "boire" && !["vite", "passe"].includes(etat(v)?.cle)) return false;
+    const t = simple([v.nom, v.producteur, v.appellation, v.region, v.pays, v.millesime, v.cepages, v.emplacement, COULEURS[v.couleur]].join(" "));
+    return mots.every(m => t.includes(m));
+  });
+  const alpha = (a, b) => String(a ?? "\uffff").localeCompare(String(b ?? "\uffff"), "fr", { numeric: true });
+  const tris = {
+    nom: (a, b) => alpha(a.nom, b.nom),
+    millesime: (a, b) => (a.millesime ?? 9999) - (b.millesime ?? 9999),
+    boire: (a, b) => (a.boire_a ?? 9999) - (b.boire_a ?? 9999),
+    emplacement: (a, b) => alpha(a.emplacement || null, b.emplacement || null),
+    recent: (a, b) => b.created_at.localeCompare(a.created_at)
+  };
+  vins.sort((a, b) => tris[filtre.tri](a, b) || alpha(a.nom, b.nom));
+  const zone = document.getElementById("liste");
+  if (!vins.length) {
+    zone.innerHTML = !D.vins.length
+      ? `<div class="vide"><h2>La cave est vide</h2><p>Photographiez une première étiquette pour commencer.</p><a class="bouton" href="#nouveau">Ajouter un vin</a></div>`
+      : `<div class="vide"><h2>Aucun vin ici</h2><p>${filtre.vue === "boire" && !mots.length ? "Aucune bouteille n'arrive en fin de garde." : "Modifiez la recherche ou retirez un filtre."}</p></div>`;
+    return;
+  }
+  zone.innerHTML = vins.map(v => {
+    const e = etat(v);
+    return `<a class="vin" href="#vin-${esc(v.id)}">${image(photosDe(v.id)[0], "", "vignette")}
+      <div><strong>${esc(titre(v))}</strong><span class="d">${esc([v.producteur, v.appellation].filter(Boolean).join(", "))}</span>
+      ${v.emplacement ? `<div class="d doux-texte">${esc(v.emplacement)}</div>` : ""}
+      ${e && v.quantite ? `<div class="etat ${e.classe}">${e.texte}</div>` : ""}</div>${capsule(v)}</a>`;
+  }).join("");
+  poserPhotos(zone);
+}
+
+function ligneNote(n, avecVin) {
+  const v = vinDe(n.vin_id);
+  return `<li><div>${avecVin && v ? `<a href="#vin-${esc(v.id)}">${esc(titre(v))}</a><br>` : ""}<span class="doux-texte">${dateFr(n.date)}${n.accord ? `, avec ${esc(n.accord)}` : ""}</span></div>
+    ${n.note != null ? `<span class="note">${nb(n.note, 1)}/20</span>` : "<span></span>"}
+    ${n.commentaire ? `<p>${esc(n.commentaire)}</p>` : ""}
+    ${avecVin ? "" : `<div><button class="lien" data-action="note" data-id="${esc(n.id)}">Modifier</button></div>`}</li>`;
+}
+
+const infosVin = v => [["Appellation", v.appellation], ["Région", [v.region, v.pays].filter(Boolean).join(", ")], ["Couleur", COULEURS[v.couleur]], ["Cépages", v.cepages],
+    ["Format", `${nb(v.format_cl, 1)} cl`], ["Garde", v.boire_de && v.boire_a ? `De ${v.boire_de} à ${v.boire_a}` : v.boire_de ? `À partir de ${v.boire_de}` : v.boire_a ? `Jusqu'en ${v.boire_a}` : ""],
+    ["Prix d'achat", v.prix_achat != null ? euros(v.prix_achat) : ""], ["Acheté chez", v.fournisseur], ["Remarques", v.remarques]].filter(([, x]) => x);
+
+function ecranVin(id) {
+  const v = vinDe(id);
+  if (!v) return ecranAbsent();
+  const photos = photosDe(id), e = etat(v);
+  const notes = de("degustations", id).sort((a, b) => b.date.localeCompare(a.date) || b.created_at.localeCompare(a.created_at));
+  const mvts = de("mouvements", id).sort((a, b) => b.created_at.localeCompare(a.created_at));
+  const infos = infosVin(v);
+  app.innerHTML = tete(`<div class="ligne"><button class="lien" data-action="retour">Retour</button><span class="actions" style="gap:1.2rem"><a class="lien" href="#imprimer-${esc(id)}">Imprimer</a><a class="lien" href="#modifier-${esc(id)}">Modifier</a></span></div>
+      <h1>${esc(titre(v))}</h1><p>${esc(v.producteur || v.appellation || "")}</p>`) +
+    `<main class="page">${bandeau()}
+    ${photos.length ? `<div class="galerie">${photos.map(p => `<button data-action="photo" data-id="${esc(p.id)}">${image(p, `${TYPES_PHOTO[p.type]} de ${v.nom}`)}${TYPES_PHOTO[p.type]}</button>`).join("")}</div>` : ""}
+    <div class="actions" style="margin-top:.6rem"><button class="bouton second" data-action="ajout-photo">Ajouter une photo</button></div>
+    <section class="bloc stock"><div><b>${v.quantite ? bouteilles(v.quantite) : "Plus en cave"}</b>
+      <p class="doux-texte">${esc(v.emplacement || "Emplacement non renseigné")}</p>
+      ${e && v.quantite ? `<p class="etat ${e.classe}">${e.texte}</p>` : ""}
+      <div class="range" style="margin-top:.6rem" aria-hidden="true">${`<i class="capsule c-${v.couleur}"></i>`.repeat(Math.min(v.quantite, 36))}</div></div>
+      <div class="actions"><button class="bouton" data-action="sortir" ${v.quantite ? "" : "disabled"}>Sortir une bouteille</button>
+      <button class="bouton second" data-action="mouvement">Entrée ou sortie</button></div></section>
+    <section class="bloc"><div class="ligne"><h2>Dégustations</h2><button class="lien" data-action="note">Ajouter une note</button></div>
+      ${notes.length ? `<ul class="notes">${notes.map(n => ligneNote(n)).join("")}</ul>` : `<p class="doux-texte">Aucune note pour ce vin.</p>`}</section>
+    <section class="bloc"><h2>Détails</h2><dl class="infos">${infos.map(([k, x]) => `<dt>${k}</dt><dd>${esc(x)}</dd>`).join("")}</dl></section>
+    <details class="bloc"><summary>Historique du stock</summary><ul class="journal">${mvts.map(m => `<li><span>${dateFr(m.created_at)}, ${MOTIFS[m.motif].toLowerCase()}</span><b>${m.delta > 0 ? "+" : "−"}${Math.abs(m.delta)}</b></li>`).join("")}</ul></details>
+    </main>${barre("")}`;
+  poserPhotos();
+}
+
+function ecranNotes() {
+  const notes = [...D.degustations].sort((a, b) => b.date.localeCompare(a.date) || b.created_at.localeCompare(a.created_at));
+  app.innerHTML = tete(`<h1>Dégustations</h1><p>${notes.length ? `${nb(notes.length)} note${notes.length > 1 ? "s" : ""}` : "Aucune note"}</p>`) +
+    `<main class="page">${bandeau()}${notes.length ? `<ul class="notes">${notes.map(n => ligneNote(n, true)).join("")}</ul>`
+      : `<div class="vide"><h2>Pas encore de note</h2><p>Ouvrez la fiche d'un vin, puis « Ajouter une note ».</p></div>`}</main>${barre("notes")}`;
+}
+const COLONNES = { couleur: "Couleur", emplacement: "Emplacement", region: "Région", "": "Aucun regroupement" };
+let impression = { groupe: "couleur", prix: false };
+const garde = v => v.boire_de && v.boire_a ? `${v.boire_de} à ${v.boire_a}` : v.boire_de ? `dès ${v.boire_de}` : v.boire_a ? `jusqu'en ${v.boire_a}` : "";
+
+function ecranImpression(id) {
+  const v = id && vinDe(id);
+  if (id && !v) return ecranAbsent();
+  const options = v ? "" : `<div class="options"><label>Regrouper par<select class="champ" id="imp-groupe">${Object.entries(COLONNES).map(([k, t]) => `<option value="${k}" ${impression.groupe === k ? "selected" : ""}>${t}</option>`).join("")}</select></label>
+    <label class="case"><input type="checkbox" id="imp-prix" ${impression.prix ? "checked" : ""}> Afficher les prix et la valeur</label></div>`;
+  app.innerHTML = tete(`<button class="lien" data-action="retour">Retour</button><div class="ligne"><h1>${v ? "Fiche à imprimer" : "Liste à imprimer"}</h1><button class="bouton clair" data-action="imprimer">Imprimer</button></div>`) +
+    `<main class="page large">${bandeau()}${options}<div class="defile"><article class="feuille" id="feuille"></article></div></main>`;
+  document.getElementById("feuille").innerHTML = v ? feuilleVin(v) : feuilleListe();
+  poserPhotos();
+}
+
+function feuilleVin(v) {
+  const notes = de("degustations", v.id).sort((a, b) => b.date.localeCompare(a.date));
+  const infos = [["Stock", `${bouteilles(v.quantite)}${v.emplacement ? `, ${v.emplacement}` : ""}`], ...infosVin(v)];
+  return `<header><h1>${esc(titre(v))}</h1><p>${esc([v.producteur, v.appellation].filter(Boolean).join(", "))}</p></header>
+    <div class="photos">${photosDe(v.id).slice(0, 3).map(p => `<figure>${image(p, TYPES_PHOTO[p.type])}<figcaption>${TYPES_PHOTO[p.type]}</figcaption></figure>`).join("")}</div>
+    <dl class="infos">${infos.map(([k, x]) => `<dt>${k}</dt><dd>${esc(x)}</dd>`).join("")}</dl>
+    ${notes.length ? `<h2>Dégustations</h2><ul class="notes">${notes.map(n => `<li><div>${dateFr(n.date)}${n.accord ? `, avec ${esc(n.accord)}` : ""}</div><span class="note">${n.note != null ? `${nb(n.note, 1)}/20` : ""}</span>${n.commentaire ? `<p>${esc(n.commentaire)}</p>` : ""}</li>`).join("")}</ul>` : ""}
+    <footer>Imprimé le ${dateFr(aujourdhui())}</footer>`;
+}
+
+function feuilleListe() {
+  const { groupe, prix } = impression;
+  const alpha = (a, b) => a.localeCompare(b, "fr", { numeric: true });
+  const vins = D.vins.filter(v => v.quantite).sort((a, b) => alpha(a.nom, b.nom) || (a.millesime ?? 9999) - (b.millesime ?? 9999));
+  const somme = l => l.reduce((s, v) => s + v.quantite, 0);
+  const valeur = l => l.reduce((s, v) => s + v.quantite * (v.prix_achat ?? 0), 0);
+  const cle = v => groupe === "couleur" ? COULEURS[v.couleur] : groupe ? v[groupe] || "Non renseigné" : "";
+  const groupes = [...new Set(vins.map(cle))].sort(groupe === "couleur" ? (a, b) => Object.values(COULEURS).indexOf(a) - Object.values(COULEURS).indexOf(b)
+    : (a, b) => (a === "Non renseigné") - (b === "Non renseigné") || alpha(a, b));
+  const cols = ["Vin", "Millésime", "Appellation", ...(groupe === "couleur" ? [] : ["Couleur"]), ...(groupe === "emplacement" ? [] : ["Emplacement"]), "Garde", ...(prix ? ["Prix"] : []), "Qté"];
+  const ligne = v => `<tr><td><b>${esc(v.nom)}</b>${v.producteur ? `<br>${esc(v.producteur)}` : ""}${Number(v.format_cl) !== 75 ? ` (${nb(v.format_cl, 1)} cl)` : ""}</td><td>${v.millesime ?? ""}</td><td>${esc(v.appellation)}</td>
+    ${groupe === "couleur" ? "" : `<td>${COULEURS[v.couleur]}</td>`}${groupe === "emplacement" ? "" : `<td>${esc(v.emplacement)}</td>`}<td>${garde(v)}</td>${prix ? `<td class="n">${v.prix_achat != null ? euros(v.prix_achat) : ""}</td>` : ""}<td class="n">${v.quantite}</td></tr>`;
+  const sansPrix = somme(vins.filter(v => v.prix_achat == null));
+  return `<header><h1>La cave de Damien</h1><p>${bouteilles(somme(vins))}, ${nb(vins.length)} vin${vins.length > 1 ? "s" : ""}, au ${dateFr(aujourdhui())}</p>
+      ${prix ? `<p>Valeur au prix d'achat : ${euros(valeur(vins))}${sansPrix ? ` (${bouteilles(sansPrix)} sans prix)` : ""}</p>` : ""}</header>
+    <table><thead><tr>${cols.map(c => `<th${/Qté|Prix/.test(c) ? ' class="n"' : ""}>${c}</th>`).join("")}</tr></thead>
+    ${groupes.map(g => { const l = vins.filter(v => cle(v) === g); return `<tbody>${groupe ? `<tr class="groupe-ligne"><th colspan="${cols.length - 1}">${esc(g)}</th><th class="n">${somme(l)}</th></tr>` : ""}${l.map(ligne).join("")}</tbody>`; }).join("")}</table>`;
+}
+
+function ecranAbsent() { app.innerHTML = tete("<h1>Vin introuvable</h1>") + `<main class="page"><div class="vide"><p>Cette fiche a été supprimée.</p><a class="bouton" href="#cave">Revenir à la cave</a></div></main>`; }
+
+function ecranFormulaire(id) {
+  const v = id ? vinDe(id) : { couleur: "rouge", format_cl: 75 };
+  if (!v) return ecranAbsent();
+  const val = k => esc(v[k] ?? "");
+  const suggestions = k => `<datalist id="l-${k}">${[...new Set(D.vins.map(x => x[k]).filter(Boolean))].sort().map(x => `<option value="${esc(x)}">`).join("")}</datalist>`;
+  const champ = (k, t, plus = "", aide = "") => `<label>${t}${aide ? `<small>${aide}</small>` : ""}<input class="champ" name="${k}" value="${val(k)}" ${plus}></label>`;
+  const an = `type="number" inputmode="numeric" min="1800" max="2200" step="1"`;
+  app.innerHTML = tete(`<button class="lien" data-action="retour">Annuler</button><h1>${id ? "Modifier la fiche" : "Ajouter un vin"}</h1>`) +
+    `<main class="page">${bandeau()}<form data-form="vin" data-id="${esc(id || "")}">
+    ${id ? "" : `<div class="groupe"><span>Photos</span><div class="prises" id="prises"></div></div>`}
+    <div class="lecture"><button type="button" class="bouton second" data-action="lire" ${id && !photosDe(id).length ? "disabled" : ""}>Lire l'étiquette</button>
+      <p id="etat-lecture" class="doux-texte" role="status">${id && !photosDe(id).length ? "Ajoutez d'abord une photo à la fiche." : "Remplit les champs vides à partir des photos."}</p></div>
+    ${champ("nom", "Nom du vin", "required autocomplete='off'")}
+    ${champ("producteur", "Producteur ou domaine", "list='l-producteur' autocomplete='off'")}
+    <div class="deux">${champ("millesime", "Millésime", an)}
+      <label>Couleur<select class="champ" name="couleur">${Object.entries(COULEURS).map(([k, t]) => `<option value="${k}" ${v.couleur === k ? "selected" : ""}>${t}</option>`).join("")}</select></label></div>
+    ${id ? "" : `<div class="deux"><label>Nombre de bouteilles<input class="champ" type="number" inputmode="numeric" name="quantite" min="0" max="9999" step="1" value="1" required></label>${champ("emplacement", "Emplacement", "list='l-emplacement' autocomplete='off'")}</div>`}
+    ${id ? champ("emplacement", "Emplacement", "list='l-emplacement' autocomplete='off'") : ""}
+    ${champ("appellation", "Appellation", "list='l-appellation' autocomplete='off'")}
+    <div class="deux">${champ("region", "Région", "list='l-region' autocomplete='off'")}${champ("pays", "Pays", "list='l-pays' autocomplete='off'")}</div>
+    ${champ("cepages", "Cépages", "autocomplete='off'")}
+    <div class="deux">${champ("boire_de", "À boire à partir de", an)}${champ("boire_a", "À boire jusqu'en", an)}</div>
+    <div class="deux">${champ("prix_achat", "Prix par bouteille (€)", `type="number" inputmode="decimal" min="0" step="0.01"`)}
+      <label>Format<select class="champ" name="format_cl">${[...new Set([37.5, 50, 75, 150, 300, Number(v.format_cl)])].sort((a, b) => a - b).map(f => `<option value="${f}" ${Number(v.format_cl) === f ? "selected" : ""}>${nb(f, 1)} cl</option>`).join("")}</select></label></div>
+    ${champ("fournisseur", "Acheté chez", "list='l-fournisseur' autocomplete='off'")}
+    <label>Remarques<textarea class="champ" name="remarques">${val("remarques")}</textarea></label>
+    ${["producteur", "emplacement", "appellation", "region", "pays", "fournisseur"].map(suggestions).join("")}
+    <p class="erreur" role="alert"></p>
+    <div class="actions"><button class="bouton">Enregistrer</button>${id ? `<button type="button" class="bouton danger" data-action="supprimer-vin">Supprimer ce vin</button>` : ""}</div>
+    </form></main>`;
+  if (!id) dessinerPrises();
+}
+function dessinerPrises() {
+  const zone = document.getElementById("prises");
+  if (!zone) return;
+  const manque = ["avant", "arriere"].filter(t => !prises.some(p => p.type === t));
+  zone.innerHTML = prises.map((p, i) => `<div class="prise"><img src="${p.url}" alt="${TYPES_PHOTO[p.type]}"><span>${TYPES_PHOTO[p.type]}</span><button type="button" class="lien" data-action="oter-prise" data-i="${i}">Retirer</button></div>`).join("") +
+    [...manque, "autre"].map(t => `<div class="prise"><span>${TYPES_PHOTO[t]}</span>
+      <button type="button" class="bouton second" data-action="prise" data-type="${t}" data-appareil="1">Photographier</button>
+      <button type="button" class="lien" data-action="prise" data-type="${t}">Galerie</button></div>`).join("");
+}
+
+/* ---------- Dialogues ---------- */
+function ouvrir(html) { dialogue.innerHTML = html; dialogue.showModal(); poserPhotos(dialogue); }
+dialogue.addEventListener("click", e => { if (e.target === dialogue) dialogue.close(); });
+const fermer = `<button type="button" class="bouton second" data-action="fermer">Annuler</button>`;
+
+function dialogueNote(vinId, n = {}) {
+  ouvrir(`<h2>${n.id ? "Modifier la note" : "Noter " + esc(titre(vinDe(vinId)))}</h2>
+    <form data-form="note" data-vin="${esc(vinId)}" data-id="${esc(n.id || "")}">
+    <div class="deux"><label>Date<input class="champ" type="date" name="date" required value="${esc(n.date || aujourdhui())}"></label>
+      <label>Note sur 20<input class="champ" type="number" inputmode="decimal" name="note" min="0" max="20" step="0.5" value="${esc(n.note ?? "")}"></label></div>
+    <label>Impressions<textarea class="champ" name="commentaire">${esc(n.commentaire)}</textarea></label>
+    <label>Servi avec<input class="champ" name="accord" value="${esc(n.accord)}" autocomplete="off"></label>
+    <p class="erreur" role="alert"></p>
+    <div class="actions"><button class="bouton">Enregistrer</button>${fermer}${n.id ? `<button type="button" class="bouton danger" data-action="supprimer-note" data-id="${esc(n.id)}">Supprimer</button>` : ""}</div></form>`);
+}
+function dialogueMouvement(v) {
+  ouvrir(`<h2>Entrée ou sortie</h2><form data-form="mouvement" data-vin="${esc(v.id)}">
+    <label>Mouvement<select class="champ" name="motif">
+      <option value="achat">Entrée en cave</option><option value="bue">Bue</option><option value="offerte">Offerte</option><option value="perdue">Perdue ou cassée</option><option value="correction">Corriger le stock compté</option></select></label>
+    <label><span id="l-nombre">Nombre de bouteilles</span><input class="champ" type="number" inputmode="numeric" name="nombre" min="0" max="9999" step="1" value="1" required></label>
+    <p class="doux-texte">Stock actuel : ${bouteilles(v.quantite)}</p>
+    <p class="erreur" role="alert"></p><div class="actions"><button class="bouton">Enregistrer</button>${fermer}</div></form>`);
+  dialogue.querySelector("select").onchange = e => {
+    const c = e.target.value === "correction";
+    document.getElementById("l-nombre").textContent = c ? "Nombre réellement en cave" : "Nombre de bouteilles";
+    dialogue.querySelector("[name=nombre]").value = c ? v.quantite : 1;
+  };
+}
+function confirmer(titreD, texte, bouton) {
+  return new Promise(ok => {
+    ouvrir(`<h2>${esc(titreD)}</h2><p>${esc(texte)}</p><div class="actions" style="margin-top:1rem"><button class="bouton danger" data-oui>${esc(bouton)}</button>${fermer}</div>`);
+    let oui = false;
+    dialogue.querySelector("[data-oui]").onclick = () => { oui = true; dialogue.close(); };
+    // La fermeture d'un dialogue précédent peut arriver après l'ouverture de celui-ci : on l'ignore.
+    const fini = () => { if (dialogue.open) return; dialogue.removeEventListener("close", fini); ok(oui); };
+    dialogue.addEventListener("close", fini);
+  });
+}
+
+/* ---------- Opérations ---------- */
+async function mouvement(v, delta, motif) {
+  const m = await source.ajouter("mouvements", { vin_id: v.id, delta, motif });
+  D.mouvements.push(m);
+  v.quantite += delta;
+}
+async function envoyer(vinId, type, blob) { D.photos.push(await source.envoyerPhoto(vinId, type, blob)); }
+const remplacer = (table, l) => { D[table] = D[table].map(x => x.id === l.id ? l : x); };
+const lireRoute = () => { const [, route = "", id] = location.hash.match(/^#([a-z]+)(?:-(.+))?$/) || []; return { route, id }; };
+const idCourant = () => lireRoute().id;
+
+let occupe = false;
+async function proteger(faire, zoneErreur) {
+  if (occupe) return;
+  if (D.horsLigne) {
+    try { D = await source.charger(); } catch { /* toujours hors réseau */ }
+    if (D.horsLigne) return zoneErreur ? (zoneErreur.textContent = "Pas de réseau. Réessayez une fois connecté.") : dire("Pas de réseau. Réessayez une fois connecté.");
+  }
+  occupe = true;
+  try { await faire(); } catch (e) { const t = expliquer(e); zoneErreur ? (zoneErreur.textContent = t) : dire(t); }
+  finally { occupe = false; }
+}
+
+// Remplit seulement ce que l'utilisateur n'a pas saisi, et signale chaque champ rempli.
+function remplirFiche(f, r) {
+  const an = x => x >= 1800 && x <= 2200 ? x : 0;
+  const v = { ...r, millesime: an(r.millesime), boire_de: an(r.boire_de), boire_a: an(r.boire_a) };
+  if (v.boire_de && v.boire_a && v.boire_de > v.boire_a) v.boire_de = v.boire_a = 0;
+  let n = 0;
+  for (const k of ["nom", "producteur", "appellation", "region", "pays", "cepages", "millesime", "boire_de", "boire_a", "couleur", "format_cl"]) {
+    const champ = f.elements[k];
+    let x = v[k];
+    if (typeof x === "string") x = x.trim();
+    if (!x || x === "inconnue") continue;
+    if (champ.tagName === "SELECT") {
+      if (f.dataset.id || champ.dataset.saisi) continue;
+      if (k === "couleur" && !COULEURS[x]) continue;
+      if (![...champ.options].some(o => o.value === String(x))) champ.add(new Option(`${nb(x, 1)} cl`, x));
+    } else if (champ.value.trim()) continue;
+    champ.value = x;
+    champ.classList.add("rempli");
+    champ.parentElement.querySelector(".origine")?.remove();
+    const s = document.createElement("small");
+    s.className = "origine";
+    s.textContent = k.startsWith("boire") ? "Estimation, à vérifier" : r.deduits?.includes(k) ? "Déduit, à vérifier" : "Lu sur l'étiquette";
+    champ.after(s);
+    n++;
+  }
+  return n;
+}
+const enBase64 = blob => new Promise((ok, non) => {
+  const l = new FileReader();
+  l.onload = () => ok(l.result.split(",")[1]); l.onerror = () => non(l.error);
+  l.readAsDataURL(blob);
+});
+
+const actions = {
+  async lire(b) {
+    const f = b.closest("form"), zone = document.getElementById("etat-lecture"), id = f.dataset.id;
+    const ordre = Object.keys(TYPES_PHOTO);
+    const photos = (id ? photosDe(id) : [...prises].sort((x, y) => ordre.indexOf(x.type) - ordre.indexOf(y.type))).slice(0, 3);
+    if (!photos.length) return (zone.textContent = "Prenez d'abord une photo de l'étiquette.");
+    b.disabled = true; zone.textContent = "Lecture en cours…";
+    try {
+      const images = await Promise.all(photos.map(async p => enBase64(p.blob || await source.lirePhoto(p.chemin))));
+      const r = await source.lireEtiquette(images);
+      if (!f.isConnected) return;
+      const n = r.lisible ? remplirFiche(f, r) : 0;
+      zone.textContent = !r.lisible ? "Étiquette illisible. Reprenez la photo de face, sans reflet."
+        : !n ? "Rien à ajouter : les champs lus sont déjà remplis."
+        : `${n} champ${n > 1 ? "s remplis" : " rempli"}. Vérifiez avant d'enregistrer.` + (source.demo ? " Démonstration : c'est un exemple, votre photo n'a pas été analysée." : "");
+    } catch (e) { console.error(e); zone.textContent = e.message; }
+    finally { b.disabled = false; }
+  },
+  async imprimer(b) {
+    b.disabled = true;
+    await poserPhotos();
+    b.disabled = false;
+    if (window.self !== window.top) dire("L'impression est bloquée dans cette démonstration. Elle fonctionne dans l'application installée.");
+    window.print();
+  },
+  retour: () => history.length > 1 ? history.back() : (location.hash = "#cave"),
+  fermer: () => dialogue.close(),
+  async quitter() {
+    if (!await confirmer("Se déconnecter ?", "La copie locale de la cave sera effacée de cet appareil. Vos données restent en ligne.", "Se déconnecter")) return;
+    await source.deconnecter(); connecte = false; ecranConnexion();
+  },
+  sortir: () => proteger(async () => {
+    const v = vinDe(idCourant());
+    await mouvement(v, -1, "bue");
+    afficher();
+    dire("Bouteille sortie", { nom: "Annuler", faire: () => proteger(async () => { await mouvement(v, 1, "correction"); afficher(); dire("Bouteille remise en cave"); }) });
+    dialogueNote(v.id);
+  }),
+  mouvement: () => dialogueMouvement(vinDe(idCourant())),
+  note: b => dialogueNote(idCourant(), D.degustations.find(n => n.id === b.dataset.id)),
+  photo(b) {
+    const p = D.photos.find(x => x.id === b.dataset.id);
+    ouvrir(`<h2>${TYPES_PHOTO[p.type]}</h2>${image(p, TYPES_PHOTO[p.type])}<div class="actions"><button class="bouton" data-action="fermer">Fermer</button><button class="bouton danger" data-action="supprimer-photo" data-id="${esc(p.id)}">Supprimer la photo</button></div>`);
+  },
+  "ajout-photo": () => ouvrir(`<h2>Ajouter une photo</h2><div class="groupe" style="gap:.8rem">${Object.entries(TYPES_PHOTO).map(([t, n]) =>
+    `<div class="ligne"><span>${n}</span><span class="actions"><button class="bouton second" data-action="photo-directe" data-type="${t}" data-appareil="1">Photographier</button><button class="lien" data-action="photo-directe" data-type="${t}">Galerie</button></span></div>`).join("")}</div><div class="actions" style="margin-top:1rem">${fermer}</div>`),
+  async "photo-directe"(b) {
+    const id = idCourant(), { type, appareil } = b.dataset;
+    const fichiers = await choisirPhoto(appareil);
+    if (!fichiers.length) return;
+    dialogue.close(); dire("Envoi de la photo…");
+    await proteger(async () => {
+      for (const f of fichiers) await envoyer(id, type, await reduire(f));
+      dire(fichiers.length > 1 ? "Photos ajoutées" : "Photo ajoutée");
+    });
+    afficher();
+  },
+  async prise(b) {
+    const { type, appareil } = b.dataset;
+    try {
+      const f = await choisirPhoto(appareil);
+      for (const [i, x] of f.entries()) { const blob = await reduire(x); prises.push({ type: i ? "autre" : type, blob, url: URL.createObjectURL(blob) }); }
+    } catch (e) { console.error(e); dire("Cette image n'a pas pu être lue."); }
+    dessinerPrises();
+  },
+  "oter-prise"(b) { URL.revokeObjectURL(prises.splice(+b.dataset.i, 1)[0].url); dessinerPrises(); },
+  async "supprimer-photo"(b) {
+    const p = D.photos.find(x => x.id === b.dataset.id);
+    dialogue.close();
+    if (!await confirmer("Supprimer cette photo ?", "Elle disparaîtra de la fiche du vin.", "Supprimer")) return;
+    await proteger(async () => {
+      await source.supprimer("photos", p.id);
+      D.photos = D.photos.filter(x => x !== p); afficher(); dire("Photo supprimée");
+      await source.supprimerFichiers([p.chemin]);
+    });
+  },
+  async "supprimer-note"(b) {
+    const id = b.dataset.id;
+    dialogue.close();
+    if (!await confirmer("Supprimer cette note ?", "La dégustation sera effacée.", "Supprimer")) return;
+    await proteger(async () => { await source.supprimer("degustations", id); D.degustations = D.degustations.filter(n => n.id !== id); afficher(); dire("Note supprimée"); });
+  },
+  async "supprimer-vin"() {
+    const v = vinDe(idCourant());
+    if (!await confirmer(`Supprimer ${titre(v)} ?`, "La fiche, ses photos, ses notes et son historique seront effacés. Pour une bouteille bue, utilisez plutôt « Sortir une bouteille ».", "Supprimer")) return;
+    await proteger(async () => {
+      const chemins = de("photos", v.id).map(p => p.chemin);
+      await source.supprimer("vins", v.id);
+      D.vins = D.vins.filter(x => x !== v);
+      for (const t of ["photos", "degustations", "mouvements"]) D[t] = D[t].filter(l => l.vin_id !== v.id);
+      location.replace("#cave"); dire("Vin supprimé");
+      await source.supprimerFichiers(chemins);
+    });
+  }
+};
+
+const formulaires = {
+  async connexion(f, x) {
+    try { await source.connecter(x.email.trim(), x.mdp); await demarrer(); }
+    catch (e) { console.error(e); f.querySelector(".erreur").textContent = estReseau(e) ? "Pas de réseau, ou adresse du projet incorrecte." : "Email ou mot de passe incorrect."; }
+  },
+  async vin(f, x) {
+    const { quantite, ...c } = x;
+    for (const k in c) c[k] = c[k].trim() || null;
+    for (const k of ["millesime", "boire_de", "boire_a", "prix_achat", "format_cl"]) c[k] = c[k] === null ? null : Number(c[k]);
+    if (!c.nom) return (f.querySelector(".erreur").textContent = "Indiquez le nom du vin.");
+    if (c.boire_de && c.boire_a && c.boire_de > c.boire_a) return (f.querySelector(".erreur").textContent = "La période de garde se termine avant de commencer.");
+    if (f.dataset.id) {
+      remplacer("vins", await source.modifier("vins", f.dataset.id, c));
+      dire("Fiche enregistrée"); history.back();
+      return;
+    }
+    const v = await source.ajouter("vins", c);
+    D.vins.push(v);
+    // La fiche existe : un incident sur la suite ne doit pas faire recréer le vin.
+    let incident = "";
+    try { if (Number(quantite)) await mouvement(v, Number(quantite), "achat"); } catch (e) { console.error(e); incident = "le stock n'a pas été enregistré"; }
+    const aEnvoyer = prises; prises = [];
+    for (const p of aEnvoyer) try { await envoyer(v.id, p.type, p.blob); } catch (e) { console.error(e); incident ||= "une photo n'a pas été envoyée"; }
+    location.replace("#vin-" + v.id);
+    dire(incident ? `Vin ajouté, mais ${incident}. Complétez la fiche.` : "Vin ajouté");
+  },
+  async note(f, x) {
+    const c = { vin_id: f.dataset.vin, date: x.date, note: x.note === "" ? null : Number(x.note), commentaire: x.commentaire.trim() || null, accord: x.accord.trim() || null };
+    if (f.dataset.id) remplacer("degustations", await source.modifier("degustations", f.dataset.id, c));
+    else D.degustations.push(await source.ajouter("degustations", c));
+    dialogue.close(); afficher(); dire("Note enregistrée");
+  },
+  async mouvement(f, x) {
+    const v = vinDe(f.dataset.vin), n = Number(x.nombre);
+    const delta = x.motif === "achat" ? n : x.motif === "correction" ? n - v.quantite : -n;
+    if (!delta) return dialogue.close();
+    if (v.quantite + delta < 0) return (f.querySelector(".erreur").textContent = `Il ne reste que ${bouteilles(v.quantite)}.`);
+    await mouvement(v, delta, x.motif);
+    dialogue.close(); afficher(); dire("Stock mis à jour");
+  }
+};
+
+/* ---------- Événements ---------- */
+document.addEventListener("click", e => {
+  const b = e.target.closest("[data-action],[data-couleur],[data-vue]");
+  if (!b) return;
+  if (b.dataset.action) return actions[b.dataset.action](b);
+  if (b.dataset.couleur) filtre.couleur = filtre.couleur === b.dataset.couleur ? "" : b.dataset.couleur;
+  if (b.dataset.vue) filtre.vue = b.dataset.vue;
+  document.querySelectorAll("[data-couleur]").forEach(x => x.setAttribute("aria-pressed", x.dataset.couleur === filtre.couleur));
+  document.querySelectorAll("[data-vue]").forEach(x => x.setAttribute("aria-pressed", x.dataset.vue === filtre.vue));
+  liste();
+});
+document.addEventListener("input", e => {
+  if (e.target.id === "recherche") { filtre.texte = e.target.value; liste(); }
+  if (e.target.id === "tri") { filtre.tri = e.target.value; liste(); }
+});
+document.addEventListener("change", e => {
+  if (e.target.matches("[data-form=vin] select")) e.target.dataset.saisi = "1";
+  if (e.target.id === "imp-groupe") impression.groupe = e.target.value;
+  if (e.target.id === "imp-prix") impression.prix = e.target.checked;
+  if (e.target.id.startsWith("imp-")) document.getElementById("feuille").innerHTML = feuilleListe();
+});
+document.addEventListener("submit", async e => {
+  e.preventDefault();
+  const f = e.target, bouton = f.querySelector("button:not([type=button])"), x = Object.fromEntries(new FormData(f));
+  f.querySelector(".erreur").textContent = "";
+  bouton.disabled = true;
+  const faire = () => formulaires[f.dataset.form](f, x);
+  try { await (f.dataset.form === "connexion" ? faire() : proteger(faire, f.querySelector(".erreur"))); }
+  finally { bouton.disabled = false; }
+});
+
+let defilementCave = 0, routeActuelle = "";
+function afficher() {
+  if (!connecte) return;
+  if (!D.horsLigne) source.memoriser(D);
+  const { route, id } = lireRoute();
+  const memeEcran = routeActuelle === location.hash, y = scrollY;
+  if (routeActuelle.match(/^(#cave)?$/) && !memeEcran) defilementCave = y;
+  if (!memeEcran) { prises.forEach(p => URL.revokeObjectURL(p.url)); prises = []; }
+  ({ cave: ecranCave, vin: () => ecranVin(id), nouveau: () => ecranFormulaire(), imprimer: () => ecranImpression(id), modifier: () => ecranFormulaire(id), degustations: ecranNotes }[route] || ecranCave)();
+  routeActuelle = location.hash;
+  scrollTo(0, memeEcran ? y : route === "" || route === "cave" ? defilementCave : 0);
+}
+addEventListener("hashchange", () => { if (dialogue.open) dialogue.close(); afficher(); });
+
+async function rafraichir() {
+  if (!connecte || occupe || dialogue.open || source.demo || /nouveau|modifier|imprimer/.test(location.hash)) return;
+  try { D = await source.charger(); afficher(); } catch (e) { console.error(e); }
+}
+addEventListener("online", rafraichir);
+document.addEventListener("visibilitychange", () => { if (!document.hidden) rafraichir(); });
+
+async function demarrer() {
+  if (await source.session() === "absent") return ecranConnexion();
+  D = await source.charger();
+  connecte = true; routeActuelle = "";
+  afficher();
+}
+demarrer().catch(e => {
+  console.error(e);
+  ecranConnexion(estReseau(e) ? "Pas de réseau. Rouvrez l'application une fois connecté." : "La cave n'a pas pu être chargée : " + e.message);
+});
+if ("serviceWorker" in navigator) navigator.serviceWorker.register("sw.js").catch(() => {});
