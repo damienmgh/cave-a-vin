@@ -43,6 +43,14 @@ function sourceSupabase({ url, cle }) {
       if (error?.code === "weak_password") throw new Error("Mot de passe refusé : trop faible.");
       if (error) throw error;
     },
+    async utilisateur(action, champs) {
+      const { data, error } = await sb.functions.invoke("utilisateurs", { body: { action, ...champs } });
+      if (!error) return data;
+      if (error.name === "FunctionsFetchError") throw new Error(navigator.onLine ? "La gestion des utilisateurs ne répond pas. Réessayez." : "Pas de réseau. Réessayez une fois connecté.");
+      if (error.context?.status === 404 && !(await error.context.clone().json().catch(() => null))?.erreur) throw new Error("La gestion des utilisateurs n'est pas encore installée.");
+      const detail = await error.context?.json?.().catch(() => null);
+      throw new Error(detail?.erreur || "L'opération n'a pas abouti. Réessayez.");
+    },
     async sauvegardes() {
       return verifier(await sb.from("sauvegardes").select("*").order("created_at", { ascending: false }).limit(20));
     },
@@ -53,8 +61,11 @@ function sourceSupabase({ url, cle }) {
     },
     async charger() {
       try {
+        const membres = verifier(await sb.from("membres").select("*").order("created_at"));
+        const moi = membres.find(m => m.user_id === uid);
+        if (!moi) throw Object.assign(new Error("Votre compte n'a plus accès à cette cave. Contactez l'administrateur."), { sansAcces: true });
         const r = await Promise.all(TABLES.map(toutLire));
-        const d = Object.fromEntries(TABLES.map((t, i) => [t, r[i]]));
+        const d = { ...Object.fromEntries(TABLES.map((t, i) => [t, r[i]])), membres, moi };
         return { ...d, horsLigne: false };
       } catch (e) {
         const copie = localStorage.getItem(COPIE);
@@ -120,6 +131,7 @@ function sourceDemo() {
   const id = () => "d" + Math.random().toString(36).slice(2);
   const base = { vins: [], mouvements: [], degustations: [], photos: [] };
   const fichiers = new Map();
+  let membres = [{ user_id: "m1", email: "damien@exemple.be", role: "admin", proprietaire: true }, { user_id: "m2", email: "invite@exemple.be", role: "lecture", proprietaire: false }];
 
   const V = (nom, producteur, appellation, region, pays, millesime, couleur, quantite, emplacement, boire_de, boire_a, prix_achat, plus = {}) => {
     const v = { id: id(), nom, producteur, appellation, region, pays, millesime, couleur, quantite, emplacement,
@@ -138,15 +150,15 @@ function sourceDemo() {
     base.degustations.push({ id: id(), vin_id: v.id, date: jour(j).slice(0, 10), note, commentaire, accord, created_at: jour(j) });
 
   const a = V("Clos des Hirondelles", "Domaine Vautrin", "Gevrey-Chambertin", "Bourgogne", "France", an - 7, "rouge", 6, "Casier A3", an - 1, an + 6, 48, { cepages: "Pinot noir" });
-  const b = V("Les Terres Hautes", "Château Lormeval", "Saint-Émilion Grand Cru", "Bordeaux", "France", an - 11, "rouge", 11, "Casier B1", an - 3, an, 36, { cepages: "Merlot, cabernet franc" });
+  const b = V("Les Terres Hautes", "Château Lormeval", "Saint-Émilion Grand Cru", "Bordeaux", "France", an - 11, "rouge", 11, "Casier B1", an - 3, an, 36, { suivi_stock: true, stock_min: 6, stock_max: 12, fournisseur: "Cave du Parc", cepages: "Merlot, cabernet franc" });
   V("Vieilles Vignes", "Maison Astruc", "Bandol", "Provence", "France", an - 4, "rouge", 4, "Casier B4", an + 2, an + 12, 27, { cepages: "Mourvèdre" });
   const c = V("La Pierre Bleue", "Domaine Quintard", "Chablis Premier Cru", "Bourgogne", "France", an - 4, "blanc", 5, "Casier C2", an - 1, an + 4, 31, { cepages: "Chardonnay" });
-  V("Côte aux Merles", "Domaine Rensonnet", "Côtes de Sambre et Meuse", "Wallonie", "Belgique", an - 3, "blanc", 3, "Casier C3", an - 1, an + 1, 19);
+  V("Côte aux Merles", "Domaine Rensonnet", "Côtes de Sambre et Meuse", "Wallonie", "Belgique", an - 3, "blanc", 3, "Casier C3", an - 1, an + 1, 19, { suivi_stock: true, stock_min: 3, stock_max: 6, fournisseur: "Cave du Parc" });
   V("Brut Réserve", "Veuve Montclar", "Champagne", "Champagne", "France", null, "bulles", 8, "Casier D1", null, null, 34);
-  V("Aube Claire", "Mas Peyrolles", "Tavel", "Rhône", "France", an - 2, "rose", 2, "Frigo", an - 1, an, 13);
+  V("Aube Claire", "Mas Peyrolles", "Tavel", "Rhône", "France", an - 2, "rose", 2, "Frigo", an - 1, an, 13, { suivi_stock: true, stock_min: 3, stock_max: 12, fournisseur: "Vins Delcourt" });
   V("Peaux Dorées", "Domaine Lestrange", "Vin de France", "Alsace", "France", an - 2, "orange", 3, "Casier C4", an - 1, an + 2, 23, { cepages: "Gewurztraminer" });
   V("Grains d'Octobre", "Château Vermeil", "Sauternes", "Bordeaux", "France", an - 14, "doux", 2, "Casier D4", an - 6, an + 15, 42, { format_cl: 37.5 });
-  const d = V("Riserva", "Podere Scarlini", "Chianti Classico", "Toscane", "Italie", an - 9, "rouge", 0, "Casier A1", an - 4, an, 24, { cepages: "Sangiovese" });
+  const d = V("Riserva", "Podere Scarlini", "Chianti Classico", "Toscane", "Italie", an - 9, "rouge", 0, "Casier A1", an - 4, an, 24, { suivi_stock: true, stock_min: 0, stock_max: 6, fournisseur: "Vins Delcourt", cepages: "Sangiovese" });
   G(a, 16.5, "Cerise noire et sous-bois, tanins fondus. Ouvrir une heure avant.", "Magret de canard", 40);
   G(b, 15, "Prune, cèdre, finale un peu sèche. À boire sans tarder.", "Entrecôte", 95);
   G(c, 17, "Tendu, salin, citron confit. Très belle longueur.", "Saint-Jacques", 21);
@@ -182,9 +194,9 @@ function sourceDemo() {
       return [3, 10, 17, 24].map((j, i) => ({ created_at: jour(j), reussie: i !== 2, vins: 9, bouteilles: 41 + i, degustations: 4, photos: 18, lien: null }));
     },
     memoriser() {},
-    async charger() { await Promise.all([400, 600, 700].map(p => document.fonts.load(`${p} 30px 'Bricolage Grotesque'`))).catch(() => {}); return { ...structuredClone(base), horsLigne: false }; },
+    async charger() { await Promise.all([400, 600, 700].map(p => document.fonts.load(`${p} 30px 'Bricolage Grotesque'`))).catch(() => {}); return { ...structuredClone(base), horsLigne: false, membres: structuredClone(membres), moi: membres[0] }; },
     async ajouter(table, ligne) {
-      const l = { id: id(), created_at: new Date().toISOString(), ...(table === "vins" ? { quantite: 0 } : {}), ...ligne };
+      const l = { id: id(), created_at: new Date().toISOString(), ...(table === "vins" ? { quantite: 0, suivi_stock: false } : {}), ...ligne };
       if (table === "mouvements") {
         const v = base.vins.find(v => v.id === l.vin_id);
         if (v.quantite + l.delta < 0) throw new Error("Stock insuffisant");
@@ -204,6 +216,13 @@ function sourceDemo() {
       return this.ajouter("photos", { vin_id: vinId, type, chemin });
     },
     async lirePhoto(chemin) { return fichiers.get(chemin)(); },
+    async utilisateur(action, { id: cible, email, role }) {
+      if (action === "ajouter") { const m = { user_id: id(), email, role, proprietaire: false }; membres.push(m); return { ...m }; }
+      const m = membres.find(m => m.user_id === cible);
+      if (action === "role") m.role = role;
+      if (action === "supprimer") membres = membres.filter(x => x !== m);
+      return { ...m };
+    },
     async lireEtiquette() {
       await new Promise(ok => setTimeout(ok, 900));
       return { lisible: true, nom: "Les Grandes Tuiles", producteur: "Domaine Hautcoeur", appellation: "Pommard", region: "Bourgogne", pays: "France",

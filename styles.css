@@ -82,6 +82,12 @@ button { cursor: pointer; }
 .onglets button { background: none; border: 0; border-bottom: 3px solid transparent; padding: .6rem 0; min-height: 44px; color: var(--encre-2); white-space: nowrap; }
 .onglets button[aria-pressed=true] { color: var(--encre); font-weight: 700; border-color: var(--action); }
 
+.resume { padding: .5rem 0; border-bottom: 1px solid var(--trait); flex-wrap: wrap; row-gap: 0; }
+@media (max-width: 26rem) { .onglets { gap: .9rem; font-size: .92rem; } }
+.suivi { border: 1px solid var(--trait); border-radius: .5rem; padding: .4rem .8rem; }
+.suivi fieldset { border: 0; margin: 0; padding: 0 0 .6rem; min-width: 0; }
+.suivi .deux label { align-content: end; }
+
 /* Liste */
 .vin { display: grid; grid-template-columns: 3.4rem 1fr auto; gap: .9rem; align-items: center; padding: .7rem 0; border-bottom: 1px solid var(--trait); color: inherit; text-decoration: none; }
 .vignette { width: 3.4rem; height: 4.5rem; object-fit: cover; border-radius: .25rem; background: var(--trait); display: block; }
@@ -110,7 +116,11 @@ button { cursor: pointer; }
 
 @media (max-width: 21.5rem) { .barre a { font-size: .78rem; } .barre a:not(.bouton) { padding: 0 .2rem; } .barre .bouton { padding-inline: .55rem; } }
 
+[data-role=lecture] .ecriture { display: none !important; }
+
 /* Paramètres */
+.membres { margin-bottom: 1rem; } .membres li { align-items: center; } .membres li > div { overflow-wrap: anywhere; min-width: 0; }
+.roles { border: 0; margin: 0; padding: 0; } .roles legend { font-weight: 600; padding: 0; } .roles .case { font-weight: 400; min-height: 52px; } .roles small { display: block; color: var(--encre-2); font-size: .9rem; }
 .themes { border: 0; border-bottom: 1px solid var(--trait); margin: 0; padding-inline: 0; }
 .themes legend { font-size: 1.25rem; font-weight: 700; padding: 0; }
 .themes .case { min-height: 52px; font-weight: 400; }
