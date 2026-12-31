@@ -46,9 +46,11 @@ button { cursor: pointer; }
 .notes-version ul { list-style: disc; padding-left: 1.2rem; margin-top: .3rem; }
 .tete p { opacity: .85; }
 .logo { display: block; height: auto; }
-.accueil { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 1rem; align-items: center; }
-.accueil .logo { width: 7.5rem; }
-@media (max-width: 26rem) { .accueil { gap: .75rem; } .accueil .logo { width: 6rem; } .accueil h1 { font-size: 1.6rem; } .accueil p { font-size: .95rem; } .accueil .ligne:last-child { flex-wrap: wrap; row-gap: 0; } }
+.entete { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 1rem; align-items: center; }
+.entete > a { display: block; border-radius: 50%; }
+.entete .logo { width: 7.5rem; }
+.entete h1 { overflow-wrap: anywhere; }
+@media (max-width: 26rem) { .entete { gap: .75rem; } .entete .logo { width: 6rem; } .entete h1 { font-size: 1.5rem; } .entete p { font-size: .95rem; } .entete .ligne { flex-wrap: wrap; row-gap: 0; column-gap: .6rem; } }
 /* Même fond que l'écran de lancement d'Android : le passage de l'un à l'autre ne se voit pas */
 .demarrage { position: fixed; inset: 0; background: #F8F7F2; display: grid; place-items: center; }
 .demarrage img { width: min(72vw, 22rem); height: auto; }

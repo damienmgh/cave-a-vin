@@ -5,6 +5,7 @@ const MOTIFS = { achat: "Entrée", bue: "Bue", offerte: "Offerte", perdue: "Perd
 
 // La plus récente en premier : elle donne le numéro affiché sur l'écran principal.
 const VERSIONS = [
+  { numero: "1.4", date: "2026-12-31", nouveautes: ["Logo sur tous les écrans : un appui ramène à l'accueil", "Confirmation avant de quitter une fiche non enregistrée"] },
   { numero: "1.3", date: "2026-12-31", nouveautes: ["Logo La cave de Damien à l'accueil, à la connexion et au démarrage", "Nouvelle icône pour lancer l'application"] },
   { numero: "1.2", date: "2026-12-31", nouveautes: ["Filtre par couleur à côté de la recherche", "Couleur orange, pour les blancs de macération"] },
   { numero: "1.1", date: "2026-12-31", nouveautes: ["Onglet Paramètres, avec mode automatique, clair ou sombre", "Suivi des sauvegardes et changement du mot de passe", "Numéro de version et nouveautés sur l'écran principal", "Mises à jour prises en compte dès l'ouverture suivante"] },
@@ -101,7 +102,9 @@ function choisirPhoto(appareil) {
 }
 
 /* ---------- Écrans ---------- */
-function tete(contenu) { return `<header class="tete"><div>${contenu}</div></header>`; }
+function tete(contenu, dessous = "") {
+  return `<header class="tete"><div><div class="entete"><a href="#cave" data-action="accueil" aria-label="Revenir à l'accueil"><img class="logo" src="icones/logo.webp" alt="" width="640" height="640"></a><div>${contenu}</div></div>${dessous}</div></header>`;
+}
 function barre(ici) {
   return `<nav class="barre" aria-label="Navigation"><div>
     <a href="#cave" ${ici === "cave" ? 'aria-current="page"' : ""}>Cave</a>
@@ -127,11 +130,10 @@ function ecranCave() {
   const total = D.vins.reduce((s, v) => s + v.quantite, 0);
   const refs = D.vins.filter(v => v.quantite).length;
   const parCouleur = Object.keys(COULEURS).map(c => [c, D.vins.filter(v => v.couleur === c).reduce((s, v) => s + v.quantite, 0)]).filter(([, n]) => n);
-  app.innerHTML = tete(`<div class="accueil"><img class="logo" src="icones/logo.webp" alt="" width="640" height="640"><div>
+  app.innerHTML = tete(`
     <div class="ligne enseigne"><span>La cave de Damien <button class="lien version" data-action="versions" aria-label="Version ${VERSIONS[0].numero}, voir les nouveautés">v${VERSIONS[0].numero}</button></span></div>
     <h1>${bouteilles(total)}</h1>
-    <div class="ligne"><p>${nb(refs)} vin${refs > 1 ? "s" : ""} différent${refs > 1 ? "s" : ""} en cave</p>${refs ? `<a class="lien" href="#imprimer">Imprimer la liste</a>` : ""}</div></div></div>
-    <div class="couleurs" role="group" aria-label="Filtrer par couleur">${parCouleur.map(([c, n]) =>
+    <div class="ligne"><p>${nb(refs)} vin${refs > 1 ? "s" : ""} différent${refs > 1 ? "s" : ""} en cave</p>${refs ? `<a class="lien" href="#imprimer">Imprimer la liste</a>` : ""}</div>`, `<div class="couleurs" role="group" aria-label="Filtrer par couleur">${parCouleur.map(([c, n]) =>
       `<button data-couleur="${c}" aria-pressed="${filtre.couleur === c}"><span class="capsule c-${c}">${nb(n)}</span>${COULEURS[c]}</button>`).join("")}</div>`) +
     `<main class="page">${bandeau()}
     <div class="outils">
@@ -425,7 +427,7 @@ function remplirFiche(f, r) {
       if (k === "couleur" && !COULEURS[x]) continue;
       if (![...champ.options].some(o => o.value === String(x))) champ.add(new Option(`${nb(x, 1)} cl`, x));
     } else if (champ.value.trim()) continue;
-    champ.value = x;
+    champ.value = x; f.dataset.touche = "1";
     champ.classList.add("rempli");
     champ.parentElement.querySelector(".origine")?.remove();
     const s = document.createElement("small");
@@ -443,6 +445,12 @@ const enBase64 = blob => new Promise((ok, non) => {
 });
 
 const actions = {
+  async accueil(b, e) {
+    const f = document.querySelector("[data-form=vin]");
+    if (!f || !(f.dataset.touche || prises.length)) return;   // le lien fait son travail
+    e.preventDefault();
+    if (await confirmer("Quitter sans enregistrer ?", "Ce que vous avez saisi sur cette fiche sera perdu.", "Quitter")) location.hash = "#cave";
+  },
   async lire(b) {
     const f = b.closest("form"), zone = document.getElementById("etat-lecture"), id = f.dataset.id;
     const ordre = Object.keys(TYPES_PHOTO);
@@ -604,7 +612,7 @@ function montrerFiltre() {
 document.addEventListener("click", e => {
   const b = e.target.closest("[data-action],[data-couleur],[data-vue]");
   if (!b) return;
-  if (b.dataset.action) return actions[b.dataset.action](b);
+  if (b.dataset.action) return actions[b.dataset.action](b, e);
   if (b.dataset.couleur) filtre.couleur = filtre.couleur === b.dataset.couleur ? "" : b.dataset.couleur;
   if (b.dataset.vue) filtre.vue = b.dataset.vue;
   montrerFiltre();
@@ -612,6 +620,7 @@ document.addEventListener("click", e => {
   liste();
 });
 document.addEventListener("input", e => {
+  if (e.target.closest("[data-form=vin]")) e.target.closest("form").dataset.touche = "1";
   if (e.target.id === "recherche") { filtre.texte = e.target.value; liste(); }
   if (e.target.id === "couleur") { filtre.couleur = e.target.value; montrerFiltre(); liste(); }
   if (e.target.id === "tri") { filtre.tri = e.target.value; liste(); }
