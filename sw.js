@@ -1,7 +1,7 @@
 // Garde l'application utilisable sans réseau. Réseau d'abord, copie locale en secours :
 // une nouvelle version publiée sur GitHub est donc prise en compte à l'ouverture suivante.
 const CACHE = "cave-appli-1";
-const FICHIERS = ["./", "index.html", "styles.css", "config.js", "donnees.js", "app.js",
+const FICHIERS = ["./", "index.html", "styles.css", "config.js", "donnees.js", "degustation.js", "app.js",
   "manifest.webmanifest", "vendor/supabase.js",
   "vendor/bricolage-grotesque-latin-wght-normal.woff2",
   "vendor/bricolage-grotesque-latin-ext-wght-normal.woff2",

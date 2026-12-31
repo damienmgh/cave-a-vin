@@ -82,14 +82,19 @@ function sourceSupabase({ url, cle }) {
     async modifier(table, id, champs) {
       return verifier(await sb.from(table).update(champs).eq("id", id).select().single());
     },
+    // La base fait tout en une fois : vin, stock, note et photos, ou rien.
+    async mettreEnCave(note, quantite, emplacement) {
+      return verifier(await sb.rpc("mettre_en_cave", { p_note: note, p_quantite: quantite, p_emplacement: emplacement }));
+    },
     async supprimer(table, id) {
       verifier(await sb.from(table).delete().eq("id", id).select().single());
     },
-    async envoyerPhoto(vinId, type, blob) {
-      const chemin = `${uid}/${vinId}/${crypto.randomUUID()}.jpg`;
+    // lien : { vin_id } ou { degustation_id }
+    async envoyerPhoto(lien, type, blob) {
+      const chemin = `${uid}/${Object.values(lien)[0]}/${crypto.randomUUID()}.jpg`;
       verifier(await sb.storage.from("photos").upload(chemin, blob, { contentType: "image/jpeg" }));
       try {
-        const ligne = await this.ajouter("photos", { vin_id: vinId, type, chemin });
+        const ligne = await this.ajouter("photos", { ...lien, type, chemin });
         await (await cachePhotos())?.put(cleCache(chemin), new Response(blob));
         return ligne;
       } catch (e) {
@@ -146,8 +151,8 @@ function sourceDemo() {
     }
     return v;
   };
-  const G = (v, note, commentaire, accord, j) =>
-    base.degustations.push({ id: id(), vin_id: v.id, date: jour(j).slice(0, 10), note, commentaire, accord, created_at: jour(j) });
+  const G = (v, note, commentaire, accord, j, details = {}, vin = null) =>
+    base.degustations.push({ id: id(), vin_id: v?.id ?? null, vin, date: jour(j).slice(0, 10), note, commentaire, accord, details, created_at: jour(j) });
 
   const a = V("Clos des Hirondelles", "Domaine Vautrin", "Gevrey-Chambertin", "Bourgogne", "France", an - 7, "rouge", 6, "Casier A3", an - 1, an + 6, 48, { cepages: "Pinot noir" });
   const b = V("Les Terres Hautes", "Château Lormeval", "Saint-Émilion Grand Cru", "Bordeaux", "France", an - 11, "rouge", 11, "Casier B1", an - 3, an, 36, { suivi_stock: true, stock_min: 6, stock_max: 12, fournisseur: "Cave du Parc", cepages: "Merlot, cabernet franc" });
@@ -159,7 +164,13 @@ function sourceDemo() {
   V("Peaux Dorées", "Domaine Lestrange", "Vin de France", "Alsace", "France", an - 2, "orange", 3, "Casier C4", an - 1, an + 2, 23, { cepages: "Gewurztraminer" });
   V("Grains d'Octobre", "Château Vermeil", "Sauternes", "Bordeaux", "France", an - 14, "doux", 2, "Casier D4", an - 6, an + 15, 42, { format_cl: 37.5 });
   const d = V("Riserva", "Podere Scarlini", "Chianti Classico", "Toscane", "Italie", an - 9, "rouge", 0, "Casier A1", an - 4, an, 24, { suivi_stock: true, stock_min: 0, stock_max: 6, fournisseur: "Vins Delcourt", cepages: "Sangiovese" });
-  G(a, 16.5, "Cerise noire et sous-bois, tanins fondus. Ouvrir une heure avant.", "Magret de canard", 40);
+  G(a, 16.5, "Cerise noire et sous-bois, tanins fondus. Ouvrir une heure avant.", "Magret de canard", 40, { teinte: "Grenat", intensite: "Soutenue", brillance: "Brillant", limpidite: "Limpide", nez: "Ouvert", aromes: { "Fruité": ["Cerise", "Kirsch"], "Végétal": ["Sous-bois"] },
+    attaque: "Souple", acidite: "Moyenne", sucre: "Sec", tanins: "Légers", corps: "Svelte", bouche: ["Fruité", "Végétal"], equilibre: "Équilibré", longueur: "Longue, plus de 10 s", mets: ["Volaille"], racheter: "Oui" });
+  G(null, 15.5, "Goûté au verre, très agréable à l'apéritif.", null, 6, { teinte: "Jaune citron", intensite: "Claire", brillance: "Brillant", nez: "Aromatique", aromes: { "Fruité": ["Citron", "Poire"], "Floral": ["Acacia"] },
+    acidite: "Moyenne", sucre: "Sec", equilibre: "Équilibré", longueur: "Moyenne, 5 à 10 s", mets: ["Apéritif"], racheter: "Peut-être" }, { nom: "Les Coteaux du Moulin", producteur: "Domaine Bellerive", appellation: "Pouilly-Fumé", millesime: an - 2, couleur: "blanc", occasion: "Restaurant" });
+  const libre = base.degustations.at(-1);
+  base.photos.push({ id: id(), vin_id: null, degustation_id: libre.id, type: "avant", chemin: "libre-avant", created_at: libre.created_at });
+  fichiers.set("libre-avant", () => etiquette({ ...libre.vin, format_cl: 75 }, "avant"));
   G(b, 15, "Prune, cèdre, finale un peu sèche. À boire sans tarder.", "Entrecôte", 95);
   G(c, 17, "Tendu, salin, citron confit. Très belle longueur.", "Saint-Jacques", 21);
   G(d, 14, "Bonne acidité, fruit en retrait.", "Osso buco", 12);
@@ -208,12 +219,21 @@ function sourceDemo() {
     async modifier(table, i, champs) { return { ...Object.assign(base[table].find(l => l.id === i), champs) }; },
     async supprimer(table, i) {
       base[table] = base[table].filter(l => l.id !== i);
+      if (table === "degustations") base.photos = base.photos.filter(p => p.degustation_id !== i);
       if (table === "vins") for (const t of TABLES.slice(1)) base[t] = base[t].filter(l => l.vin_id !== i);
     },
-    async envoyerPhoto(vinId, type, blob) {
+    async mettreEnCave(noteId, quantite, emplacement) {
+      const n = base.degustations.find(n => n.id === noteId), { occasion, ...vin } = n.vin;
+      const v = await this.ajouter("vins", { format_cl: 75, ...vin, emplacement });
+      if (quantite) await this.ajouter("mouvements", { vin_id: v.id, delta: quantite, motif: "achat" });
+      n.vin_id = v.id;
+      for (const p of base.photos) if (p.degustation_id === noteId) { p.vin_id = v.id; p.degustation_id = null; }
+      return v.id;
+    },
+    async envoyerPhoto(lien, type, blob) {
       const chemin = id();
       fichiers.set(chemin, () => blob);
-      return this.ajouter("photos", { vin_id: vinId, type, chemin });
+      return this.ajouter("photos", { vin_id: null, degustation_id: null, ...lien, type, chemin });
     },
     async lirePhoto(chemin) { return fichiers.get(chemin)(); },
     async utilisateur(action, { id: cible, email, role }) {

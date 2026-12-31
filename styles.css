@@ -209,6 +209,15 @@ dialog img { width: 100%; max-height: 68dvh; object-fit: contain; display: block
 .feuille .groupe-ligne th { padding-top: .9rem; font-size: 1.05rem; border-bottom-color: #111; }
 .feuille tr { break-inside: avoid; } .feuille .groupe-ligne { break-after: avoid; }
 
+.degustation { font-size: .85rem; } .degustation section { break-inside: avoid; }
+.degustation h2 { border-bottom: 1px solid #bbb; padding-bottom: .15rem; margin: .8rem 0 .35rem; }
+.degustation .infos { gap: .2rem 1.2rem; grid-template-columns: 9rem 1fr; align-content: start; } .degustation .texte { white-space: pre-line; }
+.degustation .haut { display: flex; justify-content: space-between; gap: 1rem; } .degustation .haut dl { flex: 1; } .degustation .photos { margin: 0; } .degustation .photos img { height: 11rem; max-width: 9rem; }
+.a-cocher { display: inline-flex; align-items: center; gap: .3rem; margin-right: .8rem; white-space: nowrap; } .a-cocher i { width: .72rem; height: .72rem; border: 1px solid #333; border-radius: 2px; }
+.a-la-main { line-height: 1.25; } .a-la-main h2 { margin: .5rem 0 .25rem; } .a-la-main .infos { gap: .12rem 1rem; }
+@media print { .feuille.a-la-main { font-size: 8.4pt; } .a-la-main header { margin-bottom: .3rem; } }
+.lignes { display: grid; grid-template-columns: 2fr 1fr; gap: 0 1.5rem; } .a-remplir { border-bottom: 1px solid #888; padding: .55rem 0 .1rem; color: #444; } .libre-texte { height: 4rem; }
+
 @page { size: A4; margin: 14mm; }
 @media print {
   :root { color-scheme: light !important; }
@@ -218,3 +227,24 @@ dialog img { width: 100%; max-height: 68dvh; object-fit: contain; display: block
   .defile { overflow: visible; }
   .feuille { padding: 0; min-width: 0; font-size: 9.5pt; }
 }
+
+/* Dégustation */
+.etape { display: grid; gap: 1.1rem; padding-top: 1.2rem; border-top: 1px solid var(--trait); }
+#etapes { display: grid; gap: 1.6rem; }
+.etape h2 { font-size: 1.45rem; line-height: 1.2; } .etape h2 + p { margin-top: -.9rem; }
+.critere h3, .famille h3 { font-size: 1rem; font-weight: 600; margin-bottom: .45rem; }
+.critere h3 small { font-weight: 400; color: var(--encre-2); margin-left: .5rem; }
+.critere h3 + p { margin: -.3rem 0 .45rem; }
+.famille { border-left: 3px solid var(--action); padding-left: .8rem; } .famille p { margin: .6rem 0 .3rem; }
+.choix { display: flex; flex-wrap: wrap; gap: .45rem; }
+.coche { display: inline-flex; align-items: center; gap: .5rem; min-height: 44px; padding: .35rem .8rem .35rem .6rem; border: 1px solid var(--trait); border-radius: .5rem; background: var(--surface); font-weight: 400; cursor: pointer; }
+.coche input { width: 1.2rem; height: 1.2rem; margin: 0; accent-color: var(--action); flex: none; }
+.coche i { width: 1.3rem; height: 1.3rem; border-radius: 50%; border: 1px solid rgb(0 0 0 / .25); flex: none; }
+.coche:has(:checked) { border-color: var(--action); box-shadow: inset 0 0 0 1px var(--action); font-weight: 600; }
+.court { max-width: 12rem; }
+.libre { display: flex; flex-wrap: wrap; align-items: center; gap: .4rem 1rem; margin-bottom: 1.4rem; }
+.hors-cave { font-size: .85rem; color: var(--encre-2); border: 1px solid var(--trait); border-radius: .3rem; padding: .05rem .4rem; white-space: nowrap; }
+.relire { grid-column: 1 / -1; } .relire summary { color: var(--action); display: list-item; line-height: 44px; } .relire p { margin-bottom: .6rem; }
+.suites { grid-column: 1 / -1; display: flex; flex-wrap: wrap; gap: 0 1.3rem; }
+.vignettes { grid-column: 1 / -1; display: flex; gap: .5rem; margin-top: .3rem; } .vignettes button { border: 0; padding: 0; background: none; }
+.vierge { margin: -1.1rem 0 1rem; }

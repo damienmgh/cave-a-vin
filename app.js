@@ -5,6 +5,7 @@ const MOTIFS = { achat: "Entrée", bue: "Bue", offerte: "Offerte", perdue: "Perd
 
 // La plus récente en premier : elle donne le numéro affiché sur l'écran principal.
 const VERSIONS = [
+  { numero: "1.7", date: "2026-12-31", nouveautes: ["Fiche de dégustation à cocher : œil, nez, bouche, harmonie", "Dégustation libre pour un vin hors cave, avec photos et lecture d'étiquette", "Ajout à la cave d'un vin dégusté ailleurs", "Impression de la fiche de dégustation, remplie ou vierge"] },
   { numero: "1.6.1", date: "2026-12-31", nouveautes: ["Gestion du stock mini et maxi directement sur la fiche du vin"] },
   { numero: "1.6", date: "2026-12-31", nouveautes: ["Gestion du stock mini et maxi, activée vin par vin", "Onglet Réapprovisionner avec les quantités à commander", "Impression de la liste de réapprovisionnement", "Utilisateurs administrateurs ou en lecture seule"] },
   { numero: "1.5", date: "2026-12-31", nouveautes: ["Photos en option dans la liste à imprimer"] },
@@ -24,6 +25,7 @@ const message = document.getElementById("message");
 let D = { vins: [], mouvements: [], degustations: [], photos: [], membres: [], moi: null, horsLigne: false };
 let filtre = { texte: "", couleur: "", vue: "stock", tri: "nom" };
 let prises = [];           // photos prises dans le formulaire, pas encore envoyées
+let dejaLa = [], aRetirer = []; // photos déjà enregistrées d'une dégustation en cours de modification
 let connecte = false;
 
 /* ---------- Outils ---------- */
@@ -196,11 +198,14 @@ function liste() {
 }
 
 function ligneNote(n, avecVin) {
-  const v = vinDe(n.vin_id);
-  return `<li><div>${avecVin && v ? `<a href="#vin-${esc(v.id)}">${esc(titre(v))}</a><br>` : ""}<span class="doux-texte">${dateFr(n.date)}${n.accord ? `, avec ${esc(n.accord)}` : ""}</span></div>
+  const v = vinDeNote(n), fiche = resumeHtml(n), horsCave = !n.vin_id;
+  const sousTitre = [dateFr(n.date), horsCave && [v.producteur, v.appellation].filter(Boolean).join(", "), n.vin?.occasion, n.accord && `avec ${n.accord}`].filter(Boolean).map(esc).join("<br>");
+  return `<li><div>${avecVin ? (horsCave ? `<b>${esc(titre(v))}</b> <span class="hors-cave">Hors cave</span><br>` : `<a href="#vin-${esc(v.id)}">${esc(titre(v))}</a><br>`) : ""}<span class="doux-texte">${sousTitre}</span></div>
     ${n.note != null ? `<span class="note">${nb(n.note, 1)}/20</span>` : "<span></span>"}
     ${n.commentaire ? `<p>${esc(n.commentaire)}</p>` : ""}
-    ${avecVin ? "" : `<div class="ecriture"><button class="lien" data-action="note" data-id="${esc(n.id)}">Modifier</button></div>`}</li>`;
+    ${fiche ? `<details class="relire"><summary>Voir la fiche</summary>${fiche}</details>` : ""}
+    ${photosNote(n.id).length ? `<div class="vignettes">${photosNote(n.id).map(p => `<button data-action="photo" data-id="${esc(p.id)}">${image(p, `${TYPES_PHOTO[p.type]} de ${v.nom}`, "vignette")}</button>`).join("")}</div>` : ""}
+    <div class="suites"><a class="lien ecriture" href="#note-${esc(n.id)}">Modifier</a><a class="lien" href="#imprimernote-${esc(n.id)}">Imprimer</a>${horsCave ? `<button class="lien ecriture" data-action="vers-cave" data-id="${esc(n.id)}">Ajouter à ma cave</button>` : ""}</div></li>`;
 }
 
 const infosVin = v => [["Appellation", v.appellation], ["Région", [v.region, v.pays].filter(Boolean).join(", ")], ["Couleur", COULEURS[v.couleur]], ["Cépages", v.cepages],
@@ -240,7 +245,7 @@ function ecranVin(id) {
       <div class="actions ecriture"><button class="bouton" data-action="sortir" ${v.quantite ? "" : "disabled"}>Sortir une bouteille</button>
       <button class="bouton second" data-action="mouvement">Entrée ou sortie</button></div></section>
     <form class="suivi ecriture" data-form="stock" data-id="${esc(id)}">${champsStock(v, `<button class="bouton">Enregistrer le mini et le maxi</button>`)}<p class="erreur" role="alert"></p></form>
-    <section class="bloc"><div class="ligne"><h2>Dégustations</h2><button class="lien ecriture" data-action="note">Ajouter une note</button></div>
+    <section class="bloc"><div class="ligne"><h2>Dégustations</h2><a class="lien ecriture" href="#deguster-${esc(id)}">Déguster ce vin</a></div>
       ${notes.length ? `<ul class="notes">${notes.map(n => ligneNote(n)).join("")}</ul>` : `<p class="doux-texte">Aucune note pour ce vin.</p>`}</section>
     <section class="bloc"><h2>Détails</h2><dl class="infos">${infos.map(([k, x]) => `<dt>${k}</dt><dd>${esc(x)}</dd>`).join("")}</dl></section>
     <details class="bloc"><summary>Historique du stock</summary><ul class="journal">${mvts.map(m => `<li><span>${dateFr(m.created_at)}, ${MOTIFS[m.motif].toLowerCase()}</span><b>${m.delta > 0 ? "+" : "−"}${Math.abs(m.delta)}</b></li>`).join("")}</ul></details>
@@ -251,8 +256,9 @@ function ecranVin(id) {
 function ecranNotes() {
   const notes = [...D.degustations].sort((a, b) => b.date.localeCompare(a.date) || b.created_at.localeCompare(a.created_at));
   app.innerHTML = tete(`<h1>Dégustations</h1><p>${notes.length ? `${nb(notes.length)} note${notes.length > 1 ? "s" : ""}` : "Aucune note"}</p>`) +
-    `<main class="page">${bandeau()}${notes.length ? `<ul class="notes">${notes.map(n => ligneNote(n, true)).join("")}</ul>`
-      : `<div class="vide"><h2>Pas encore de note</h2><p>Ouvrez la fiche d'un vin, puis « Ajouter une note ».</p></div>`}</main>${barre("notes")}`;
+    `<main class="page">${bandeau()}<div class="libre ecriture"><a class="bouton" href="#deguster">Dégustation libre</a><p class="doux-texte">Pour un vin qui n'est pas dans votre cave.</p></div><p class="vierge"><a class="lien" href="#fichevierge">Imprimer une fiche vierge</a></p>${notes.length ? `<ul class="notes">${notes.map(n => ligneNote(n, true)).join("")}</ul>`
+      : `<div class="vide"><h2>Pas encore de note</h2><p>Ouvrez la fiche d'un vin, puis « Déguster ce vin ».</p></div>`}</main>${barre("notes")}`;
+  poserPhotos();
 }
 const THEMES = { auto: ["Automatique", "Suit le réglage du téléphone ou de l'ordinateur"], clair: ["Clair", ""], sombre: ["Sombre", ""] };
 function ecranParametres() {
@@ -325,7 +331,7 @@ function feuilleVin(v) {
   return `<header><h1>${esc(titre(v))}</h1><p>${esc([v.producteur, v.appellation].filter(Boolean).join(", "))}</p></header>
     <div class="photos">${photosDe(v.id).slice(0, 3).map(p => `<figure>${image(p, TYPES_PHOTO[p.type])}<figcaption>${TYPES_PHOTO[p.type]}</figcaption></figure>`).join("")}</div>
     <dl class="infos">${infos.map(([k, x]) => `<dt>${k}</dt><dd>${esc(x)}</dd>`).join("")}</dl>
-    ${notes.length ? `<h2>Dégustations</h2><ul class="notes">${notes.map(n => `<li><div>${dateFr(n.date)}${n.accord ? `, avec ${esc(n.accord)}` : ""}</div><span class="note">${n.note != null ? `${nb(n.note, 1)}/20` : ""}</span>${n.commentaire ? `<p>${esc(n.commentaire)}</p>` : ""}</li>`).join("")}</ul>` : ""}
+    ${notes.length ? `<h2>Dégustations</h2><ul class="notes">${notes.map(n => `<li><div>${dateFr(n.date)}${n.accord ? `, avec ${esc(n.accord)}` : ""}</div><span class="note">${n.note != null ? `${nb(n.note, 1)}/20` : ""}</span>${n.commentaire ? `<p>${esc(n.commentaire)}</p>` : ""}${resumeEtapes(n).map(([e, t]) => `<p><b>${e}.</b> ${esc(t)}.</p>`).join("")}</li>`).join("")}</ul>` : ""}
     <footer>Imprimé le ${dateFr(aujourdhui())}</footer>`;
 }
 
@@ -407,11 +413,12 @@ function ecranFormulaire(id) {
 function dessinerPrises() {
   const zone = document.getElementById("prises");
   if (!zone) return;
-  const manque = ["avant", "arriere"].filter(t => !prises.some(p => p.type === t));
-  zone.innerHTML = prises.map((p, i) => `<div class="prise"><img src="${p.url}" alt="${TYPES_PHOTO[p.type]}"><span>${TYPES_PHOTO[p.type]}</span><button type="button" class="lien" data-action="oter-prise" data-i="${i}">Retirer</button></div>`).join("") +
+  const manque = ["avant", "arriere"].filter(t => ![...dejaLa, ...prises].some(p => p.type === t));
+  zone.innerHTML = dejaLa.map(p => `<div class="prise">${image(p, TYPES_PHOTO[p.type])}<span>${TYPES_PHOTO[p.type]}</span><button type="button" class="lien" data-action="oter-deja" data-id="${esc(p.id)}">Retirer</button></div>`).join("") + prises.map((p, i) => `<div class="prise"><img src="${p.url}" alt="${TYPES_PHOTO[p.type]}"><span>${TYPES_PHOTO[p.type]}</span><button type="button" class="lien" data-action="oter-prise" data-i="${i}">Retirer</button></div>`).join("") +
     [...manque, "autre"].map(t => `<div class="prise"><span>${TYPES_PHOTO[t]}</span>
       <button type="button" class="bouton second" data-action="prise" data-type="${t}" data-appareil="1">Photographier</button>
       <button type="button" class="lien" data-action="prise" data-type="${t}">Galerie</button></div>`).join("");
+  poserPhotos(zone);
 }
 
 /* ---------- Dialogues ---------- */
@@ -419,16 +426,6 @@ function ouvrir(html) { dialogue.innerHTML = html; dialogue.showModal(); poserPh
 dialogue.addEventListener("click", e => { if (e.target === dialogue) dialogue.close(); });
 const fermer = `<button type="button" class="bouton second" data-action="fermer">Annuler</button>`;
 
-function dialogueNote(vinId, n = {}) {
-  ouvrir(`<h2>${n.id ? "Modifier la note" : "Noter " + esc(titre(vinDe(vinId)))}</h2>
-    <form data-form="note" data-vin="${esc(vinId)}" data-id="${esc(n.id || "")}">
-    <div class="deux"><label>Date<input class="champ" type="date" name="date" required value="${esc(n.date || aujourdhui())}"></label>
-      <label>Note sur 20<input class="champ" type="number" inputmode="decimal" name="note" min="0" max="20" step="0.5" value="${esc(n.note ?? "")}"></label></div>
-    <label>Impressions<textarea class="champ" name="commentaire">${esc(n.commentaire)}</textarea></label>
-    <label>Servi avec<input class="champ" name="accord" value="${esc(n.accord)}" autocomplete="off"></label>
-    <p class="erreur" role="alert"></p>
-    <div class="actions"><button class="bouton">Enregistrer</button>${fermer}${n.id ? `<button type="button" class="bouton danger" data-action="supprimer-note" data-id="${esc(n.id)}">Supprimer</button>` : ""}</div></form>`);
-}
 function dialogueMouvement(v) {
   ouvrir(`<h2>Entrée ou sortie</h2><form data-form="mouvement" data-vin="${esc(v.id)}">
     <label>Mouvement<select class="champ" name="motif">
@@ -459,7 +456,7 @@ async function mouvement(v, delta, motif) {
   D.mouvements.push(m);
   v.quantite += delta;
 }
-async function envoyer(vinId, type, blob) { D.photos.push(await source.envoyerPhoto(vinId, type, blob)); }
+async function envoyer(vinId, type, blob) { D.photos.push(await source.envoyerPhoto({ vin_id: vinId }, type, blob)); }
 const remplacer = (table, l) => { D[table] = D[table].map(x => x.id === l.id ? l : x); };
 const lireRoute = () => { const [, route = "", id] = location.hash.match(/^#([a-z]+)(?:-(.+))?$/) || []; return { route, id }; };
 // La base refuse de toute façon les écritures d'un lecteur ; ici, on évite de les lui proposer.
@@ -491,6 +488,10 @@ function remplirFiche(f, r) {
     let x = v[k];
     if (typeof x === "string") x = x.trim();
     if (!x || x === "inconnue") continue;
+    if (!champ) {   // fiche de dégustation : la couleur est une case, les autres champs absents sont ignorés
+      if (k === "couleur" && COULEURS[x] && !f.dataset.couleurVin) { f.querySelector(`[data-cle="couleur"][value="${COULEURS[x]}"]`).click(); n++; }
+      continue;
+    }
     if (champ.tagName === "SELECT") {
       if (f.dataset.id || champ.dataset.saisi) continue;
       if (k === "couleur" && !COULEURS[x]) continue;
@@ -515,15 +516,15 @@ const enBase64 = blob => new Promise((ok, non) => {
 
 const actions = {
   async accueil(b, e) {
-    const f = document.querySelector("[data-form=vin]");
-    if (!f || !(f.dataset.touche || prises.length)) return;   // le lien fait son travail
+    const f = document.querySelector("[data-form=vin], [data-form=note]");
+    if (!f || !(f.dataset.touche || prises.length || aRetirer.length)) return;   // le lien fait son travail
     e.preventDefault();
     if (await confirmer("Quitter sans enregistrer ?", "Ce que vous avez saisi sur cette fiche sera perdu.", "Quitter")) location.hash = "#cave";
   },
   async lire(b) {
     const f = b.closest("form"), zone = document.getElementById("etat-lecture"), id = f.dataset.id;
     const ordre = Object.keys(TYPES_PHOTO);
-    const photos = (id ? photosDe(id) : [...prises].sort((x, y) => ordre.indexOf(x.type) - ordre.indexOf(y.type))).slice(0, 3);
+    const photos = (f.dataset.form === "vin" && id ? photosDe(id) : [...dejaLa, ...prises].sort((x, y) => ordre.indexOf(x.type) - ordre.indexOf(y.type))).slice(0, 3);
     if (!photos.length) return (zone.textContent = "Prenez d'abord une photo de l'étiquette.");
     b.disabled = true; zone.textContent = "Lecture en cours…";
     try {
@@ -579,10 +580,14 @@ const actions = {
     await mouvement(v, -1, "bue");
     afficher();
     dire(aCommander(v) ? "Bouteille sortie, vin à réapprovisionner" : "Bouteille sortie", { nom: "Annuler", faire: () => proteger(async () => { await mouvement(v, 1, "correction"); afficher(); dire("Bouteille remise en cave"); }) });
-    dialogueNote(v.id);
+    ouvrir(`<h2>Déguster ${esc(titre(v))} ?</h2><p>La fiche se remplit en cochant des cases. Vous pouvez aussi la remplir plus tard depuis la fiche du vin.</p><div class="actions" style="margin-top:1rem"><a class="bouton" href="#deguster-${esc(v.id)}">Remplir la fiche</a><button class="bouton second" data-action="fermer">Plus tard</button></div>`);
   }),
   mouvement: () => dialogueMouvement(vinDe(idCourant())),
-  note: b => dialogueNote(idCourant(), D.degustations.find(n => n.id === b.dataset.id)),
+  "vers-cave": b => dialogueCave(D.degustations.find(n => n.id === b.dataset.id)),
+  async "annuler-note"() {
+    if ((document.querySelector("[data-form=note]").dataset.touche || prises.length || aRetirer.length) && !await confirmer("Quitter sans enregistrer ?", "Ce que vous avez saisi sur cette fiche sera perdu.", "Quitter")) return;
+    actions.retour();
+  },
   photo(b) {
     const p = D.photos.find(x => x.id === b.dataset.id);
     ouvrir(`<h2>${TYPES_PHOTO[p.type]}</h2>${image(p, TYPES_PHOTO[p.type])}<div class="actions"><button class="bouton" data-action="fermer">Fermer</button><button class="bouton danger ecriture" data-action="supprimer-photo" data-id="${esc(p.id)}">Supprimer la photo</button></div>`);
@@ -608,11 +613,12 @@ const actions = {
     } catch (e) { console.error(e); dire("Cette image n'a pas pu être lue."); }
     dessinerPrises();
   },
+  "oter-deja"(b) { aRetirer.push(...dejaLa.splice(dejaLa.findIndex(p => p.id === b.dataset.id), 1)); dessinerPrises(); },
   "oter-prise"(b) { URL.revokeObjectURL(prises.splice(+b.dataset.i, 1)[0].url); dessinerPrises(); },
   async "supprimer-photo"(b) {
     const p = D.photos.find(x => x.id === b.dataset.id);
     dialogue.close();
-    if (!await confirmer("Supprimer cette photo ?", "Elle disparaîtra de la fiche du vin.", "Supprimer")) return;
+    if (!await confirmer("Supprimer cette photo ?", "Elle disparaîtra de la fiche.", "Supprimer")) return;
     await proteger(async () => {
       await source.supprimer("photos", p.id);
       D.photos = D.photos.filter(x => x !== p); afficher(); dire("Photo supprimée");
@@ -623,7 +629,12 @@ const actions = {
     const id = b.dataset.id;
     dialogue.close();
     if (!await confirmer("Supprimer cette note ?", "La dégustation sera effacée.", "Supprimer")) return;
-    await proteger(async () => { await source.supprimer("degustations", id); D.degustations = D.degustations.filter(n => n.id !== id); afficher(); dire("Note supprimée"); });
+    await proteger(async () => { const chemins = photosNote(id).map(p => p.chemin);
+      await source.supprimer("degustations", id);
+      D.degustations = D.degustations.filter(n => n.id !== id); D.photos = D.photos.filter(p => p.degustation_id !== id);
+      actions.retour(); dire("Dégustation supprimée");
+      await source.supprimerFichiers(chemins);
+    });
   },
   async "supprimer-vin"() {
     const v = vinDe(idCourant());
@@ -697,12 +708,8 @@ const formulaires = {
     const n = aCommander(vinDe(f.dataset.id));
     dire(!c.suivi_stock ? "Stock non suivi" : n ? `${bouteilles(n)} à réapprovisionner` : "Mini et maxi enregistrés");
   },
-  async note(f, x) {
-    const c = { vin_id: f.dataset.vin, date: x.date, note: x.note === "" ? null : Number(x.note), commentaire: x.commentaire.trim() || null, accord: x.accord.trim() || null };
-    if (f.dataset.id) remplacer("degustations", await source.modifier("degustations", f.dataset.id, c));
-    else D.degustations.push(await source.ajouter("degustations", c));
-    dialogue.close(); afficher(); dire("Note enregistrée");
-  },
+  note: enregistrerNote,
+  cave: mettreEnCave,
   async mouvement(f, x) {
     const v = vinDe(f.dataset.vin), n = Number(x.nombre);
     const delta = x.motif === "achat" ? n : x.motif === "correction" ? n - v.quantite : -n;
@@ -732,12 +739,14 @@ document.addEventListener("click", e => {
   liste();
 });
 document.addEventListener("input", e => {
-  if (e.target.closest("[data-form=vin], [data-form=stock]")) e.target.closest("form").dataset.touche = "1";
+  if (e.target.closest("[data-form=vin], [data-form=stock], [data-form=note]")) e.target.closest("form").dataset.touche = "1";
   if (e.target.id === "recherche") { filtre.texte = e.target.value; liste(); }
   if (e.target.id === "couleur") { filtre.couleur = e.target.value; montrerFiltre(); liste(); }
   if (e.target.id === "tri") { filtre.tri = e.target.value; liste(); }
 });
 document.addEventListener("change", e => {
+  if (e.target.dataset.cle) return caseCochee(e.target);
+  if (e.target.id === "couleur-vierge") { couleurVierge = e.target.value; document.getElementById("feuille").innerHTML = feuilleVierge(couleurVierge); }
   if (e.target.name === "suivi_stock") {
     const zone = document.getElementById("mini-maxi");
     zone.hidden = zone.disabled = !e.target.checked;
@@ -770,17 +779,19 @@ function afficher() {
   const { route, id } = lireRoute();
   const memeEcran = routeActuelle === location.hash, y = scrollY;
   if (routeActuelle.match(/^(#cave)?$/) && !memeEcran) defilementCave = y;
-  if (!memeEcran) { prises.forEach(p => URL.revokeObjectURL(p.url)); prises = []; }
+  if (!memeEcran) { prises.forEach(p => URL.revokeObjectURL(p.url)); prises = []; dejaLa = []; aRetirer = []; }
   document.body.dataset.role = D.moi?.role || "lecture";
-  if (!peutEcrire() && ["nouveau", "modifier"].includes(route)) return void location.replace("#cave");
-  ({ cave: ecranCave, vin: () => ecranVin(id), nouveau: () => ecranFormulaire(), imprimer: () => ecranImpression(id), reappro: () => ecranImpression(null, true), modifier: () => ecranFormulaire(id), degustations: ecranNotes, parametres: ecranParametres }[route] || ecranCave)();
+  if (!peutEcrire() && ["nouveau", "modifier", "deguster", "note"].includes(route)) return void location.replace("#cave");
+  ({ cave: ecranCave, vin: () => ecranVin(id), nouveau: () => ecranFormulaire(), imprimer: () => ecranImpression(id), reappro: () => ecranImpression(null, true), modifier: () => ecranFormulaire(id), degustations: ecranNotes, imprimernote: () => ecranImpressionNote(id), fichevierge: () => ecranImpressionNote(),
+    deguster: () => id && !vinDe(id) ? ecranAbsent() : ecranDegustation({ vin: id && vinDe(id) }),
+    note: () => { const note = D.degustations.find(n => n.id === id); note ? ecranDegustation({ note, vin: vinDe(note.vin_id) }) : location.replace("#degustations"); }, parametres: ecranParametres }[route] || ecranCave)();
   routeActuelle = location.hash;
   scrollTo(0, memeEcran ? y : route === "" || route === "cave" ? defilementCave : 0);
 }
 addEventListener("hashchange", () => { if (dialogue.open) dialogue.close(); afficher(); });
 
 async function rafraichir() {
-  if (!connecte || occupe || dialogue.open || source.demo || document.querySelector("[data-form=stock][data-touche]") || /nouveau|modifier|imprimer|reappro/.test(location.hash)) return;
+  if (!connecte || occupe || dialogue.open || source.demo || document.querySelector("[data-form=stock][data-touche]") || /nouveau|modifier|deguster|note-|fichevierge|imprimer|reappro/.test(location.hash)) return;
   try { D = await source.charger(); afficher(); } catch (e) { console.error(e); if (e.sansAcces) sortirSansAcces(e); }
 }
 async function sortirSansAcces(e) { await source.deconnecter(); connecte = false; ecranConnexion(e.message); }
