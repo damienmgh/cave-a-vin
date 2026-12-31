@@ -45,6 +45,14 @@ button { cursor: pointer; }
 .notes-version h3 { font-size: 1.05rem; }
 .notes-version ul { list-style: disc; padding-left: 1.2rem; margin-top: .3rem; }
 .tete p { opacity: .85; }
+.logo { display: block; height: auto; }
+.accueil { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 1rem; align-items: center; }
+.accueil .logo { width: 7.5rem; }
+@media (max-width: 26rem) { .accueil { gap: .75rem; } .accueil .logo { width: 6rem; } .accueil h1 { font-size: 1.6rem; } .accueil p { font-size: .95rem; } .accueil .ligne:last-child { flex-wrap: wrap; row-gap: 0; } }
+/* Même fond que l'écran de lancement d'Android : le passage de l'un à l'autre ne se voit pas */
+.demarrage { position: fixed; inset: 0; background: #F8F7F2; display: grid; place-items: center; }
+.demarrage img { width: min(72vw, 22rem); height: auto; }
+
 .lien { color: inherit; display: inline-flex; align-items: center; background: none; border: 0; padding: .6rem 0; min-height: 44px; font-weight: 600; text-decoration: underline; text-underline-offset: .2em; }
 
 /* La capsule : le dessus d'une bouteille, avec un nombre dedans */
@@ -143,11 +151,10 @@ textarea.champ { min-height: 6rem; resize: vertical; }
 
 .connexion { min-height: 100dvh; background: var(--verre); color: var(--sur-verre); display: grid; align-content: center; padding: 2rem 1.25rem; }
 .connexion > div { width: 100%; max-width: 22rem; margin: 0 auto; }
-.connexion h1 { font-size: 2.4rem; line-height: 1.05; letter-spacing: -.03em; margin: 1rem 0 1.5rem; }
+.connexion h1 { margin: 0 0 1.5rem; } .connexion .logo { width: 15rem; margin: 0 auto; }
 .connexion .champ { background: var(--surface); color: var(--encre); }
 .connexion .bouton { background: var(--sur-verre); border-color: var(--sur-verre); color: #17362C; }
 .connexion .erreur { color: #FFC2CD; }
-.connexion .range i { width: 2.2rem; height: 2.2rem; }
 
 dialog { border: 0; padding: 1.25rem; width: min(30rem, calc(100vw - 1.5rem)); max-height: 92dvh; overflow: auto; border-radius: .75rem; background: var(--surface); color: var(--encre); }
 dialog::backdrop { background: rgb(5 15 11 / .65); }

@@ -7,8 +7,9 @@
 <meta name="theme-color" content="#17362C">
 <meta name="robots" content="noindex">
 <link rel="manifest" href="manifest.webmanifest">
-<link rel="icon" href="icones/icone-192.png">
-<link rel="apple-touch-icon" href="icones/icone-192.png">
+<link rel="icon" href="icones/la-cave-de-damien.ico" sizes="any">
+<link rel="preload" as="image" href="icones/logo.webp">
+<link rel="apple-touch-icon" href="icones/logo-192.png">
 <script>
 // Avant l'affichage, pour éviter un éclair de l'autre thème à l'ouverture.
 window.THEME = {
@@ -25,7 +26,7 @@ THEME.sombre.addEventListener("change", () => THEME.appliquer());
 <link rel="stylesheet" href="styles.css">
 </head>
 <body>
-<div id="app"></div>
+<div id="app"><div class="demarrage"><img src="icones/logo.webp" alt="La cave de Damien" width="640" height="640"></div></div>
 <dialog id="dialogue"></dialog>
 <div id="message" role="status" aria-live="polite" hidden></div>
 <script src="vendor/supabase.js"></script>

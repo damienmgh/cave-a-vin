@@ -5,6 +5,7 @@ const MOTIFS = { achat: "Entrée", bue: "Bue", offerte: "Offerte", perdue: "Perd
 
 // La plus récente en premier : elle donne le numéro affiché sur l'écran principal.
 const VERSIONS = [
+  { numero: "1.3", date: "2026-12-31", nouveautes: ["Logo La cave de Damien à l'accueil, à la connexion et au démarrage", "Nouvelle icône pour lancer l'application"] },
   { numero: "1.2", date: "2026-12-31", nouveautes: ["Filtre par couleur à côté de la recherche", "Couleur orange, pour les blancs de macération"] },
   { numero: "1.1", date: "2026-12-31", nouveautes: ["Onglet Paramètres, avec mode automatique, clair ou sombre", "Suivi des sauvegardes et changement du mot de passe", "Numéro de version et nouveautés sur l'écran principal", "Mises à jour prises en compte dès l'ouverture suivante"] },
   { numero: "1.0", date: "2026-12-31", nouveautes: ["Stock par couleur, entrées, sorties et historique", "Plusieurs photos par vin", "Lecture d'étiquette", "Notes de dégustation", "Impression de la liste et des fiches", "Consultation sans réseau", "Sauvegarde chaque dimanche"] }
@@ -113,8 +114,7 @@ const bandeau = () => D.horsLigne ? `<p class="bandeau">Pas de réseau : vous co
 
 function ecranConnexion(erreur = "") {
   app.innerHTML = `<main class="connexion"><div>
-    <div class="range" aria-hidden="true">${Object.keys(COULEURS).map(c => `<i class="capsule c-${c}"></i>`).join("")}</div>
-    <h1>La cave de Damien</h1>
+    <h1><img class="logo" src="icones/logo.webp" alt="La cave de Damien" width="640" height="640"></h1>
     <form data-form="connexion">
       <label>Adresse email<input class="champ" type="email" name="email" autocomplete="username" required></label>
       <label>Mot de passe<input class="champ" type="password" name="mdp" autocomplete="current-password" required></label>
@@ -127,10 +127,10 @@ function ecranCave() {
   const total = D.vins.reduce((s, v) => s + v.quantite, 0);
   const refs = D.vins.filter(v => v.quantite).length;
   const parCouleur = Object.keys(COULEURS).map(c => [c, D.vins.filter(v => v.couleur === c).reduce((s, v) => s + v.quantite, 0)]).filter(([, n]) => n);
-  app.innerHTML = tete(`
+  app.innerHTML = tete(`<div class="accueil"><img class="logo" src="icones/logo.webp" alt="" width="640" height="640"><div>
     <div class="ligne enseigne"><span>La cave de Damien <button class="lien version" data-action="versions" aria-label="Version ${VERSIONS[0].numero}, voir les nouveautés">v${VERSIONS[0].numero}</button></span></div>
     <h1>${bouteilles(total)}</h1>
-    <div class="ligne"><p>${nb(refs)} vin${refs > 1 ? "s" : ""} différent${refs > 1 ? "s" : ""} en cave</p>${refs ? `<a class="lien" href="#imprimer">Imprimer la liste</a>` : ""}</div>
+    <div class="ligne"><p>${nb(refs)} vin${refs > 1 ? "s" : ""} différent${refs > 1 ? "s" : ""} en cave</p>${refs ? `<a class="lien" href="#imprimer">Imprimer la liste</a>` : ""}</div></div></div>
     <div class="couleurs" role="group" aria-label="Filtrer par couleur">${parCouleur.map(([c, n]) =>
       `<button data-couleur="${c}" aria-pressed="${filtre.couleur === c}"><span class="capsule c-${c}">${nb(n)}</span>${COULEURS[c]}</button>`).join("")}</div>`) +
     `<main class="page">${bandeau()}

@@ -5,7 +5,7 @@ const FICHIERS = ["./", "index.html", "styles.css", "config.js", "donnees.js", "
   "manifest.webmanifest", "vendor/supabase.js",
   "vendor/bricolage-grotesque-latin-wght-normal.woff2",
   "vendor/bricolage-grotesque-latin-ext-wght-normal.woff2",
-  "icones/icone-192.png", "icones/icone-512.png"];
+  "icones/logo.webp", "icones/la-cave-de-damien.ico", "icones/logo-192.png", "icones/logo-512.png"];
 
 self.addEventListener("install", e =>
   e.waitUntil(caches.open(CACHE).then(c => c.addAll(FICHIERS)).then(() => self.skipWaiting())));
