@@ -5,6 +5,7 @@ const MOTIFS = { achat: "Entrée", bue: "Bue", offerte: "Offerte", perdue: "Perd
 
 // La plus récente en premier : elle donne le numéro affiché sur l'écran principal.
 const VERSIONS = [
+  { numero: "1.5", date: "2026-12-31", nouveautes: ["Photos en option dans la liste à imprimer"] },
   { numero: "1.4", date: "2026-12-31", nouveautes: ["Logo sur tous les écrans : un appui ramène à l'accueil", "Confirmation avant de quitter une fiche non enregistrée"] },
   { numero: "1.3", date: "2026-12-31", nouveautes: ["Logo La cave de Damien à l'accueil, à la connexion et au démarrage", "Nouvelle icône pour lancer l'application"] },
   { numero: "1.2", date: "2026-12-31", nouveautes: ["Filtre par couleur à côté de la recherche", "Couleur orange, pour les blancs de macération"] },
@@ -262,14 +263,15 @@ async function vueSauvegardes() {
 }
 
 const COLONNES = { couleur: "Couleur", emplacement: "Emplacement", region: "Région", "": "Aucun regroupement" };
-let impression = { groupe: "couleur", prix: false };
+let impression = { groupe: "couleur", prix: false, photos: false };
 const garde = v => v.boire_de && v.boire_a ? `${v.boire_de} à ${v.boire_a}` : v.boire_de ? `dès ${v.boire_de}` : v.boire_a ? `jusqu'en ${v.boire_a}` : "";
 
 function ecranImpression(id) {
   const v = id && vinDe(id);
   if (id && !v) return ecranAbsent();
   const options = v ? "" : `<div class="options"><label>Regrouper par<select class="champ" id="imp-groupe">${Object.entries(COLONNES).map(([k, t]) => `<option value="${k}" ${impression.groupe === k ? "selected" : ""}>${t}</option>`).join("")}</select></label>
-    <label class="case"><input type="checkbox" id="imp-prix" ${impression.prix ? "checked" : ""}> Afficher les prix et la valeur</label></div>`;
+    <label class="case"><input type="checkbox" id="imp-prix" ${impression.prix ? "checked" : ""}> Afficher les prix et la valeur</label>
+    <label class="case"><input type="checkbox" id="imp-photos" ${impression.photos ? "checked" : ""}> Afficher les photos</label></div>`;
   app.innerHTML = tete(`<button class="lien" data-action="retour">Retour</button><div class="ligne"><h1>${v ? "Fiche à imprimer" : "Liste à imprimer"}</h1><button class="bouton clair" data-action="imprimer">Imprimer</button></div>`) +
     `<main class="page large">${bandeau()}${options}<div class="defile"><article class="feuille" id="feuille"></article></div></main>`;
   document.getElementById("feuille").innerHTML = v ? feuilleVin(v) : feuilleListe();
@@ -287,7 +289,7 @@ function feuilleVin(v) {
 }
 
 function feuilleListe() {
-  const { groupe, prix } = impression;
+  const { groupe, prix, photos } = impression;
   const alpha = (a, b) => a.localeCompare(b, "fr", { numeric: true });
   const vins = D.vins.filter(v => v.quantite).sort((a, b) => alpha(a.nom, b.nom) || (a.millesime ?? 9999) - (b.millesime ?? 9999));
   const somme = l => l.reduce((s, v) => s + v.quantite, 0);
@@ -295,8 +297,8 @@ function feuilleListe() {
   const cle = v => groupe === "couleur" ? COULEURS[v.couleur] : groupe ? v[groupe] || "Non renseigné" : "";
   const groupes = [...new Set(vins.map(cle))].sort(groupe === "couleur" ? (a, b) => Object.values(COULEURS).indexOf(a) - Object.values(COULEURS).indexOf(b)
     : (a, b) => (a === "Non renseigné") - (b === "Non renseigné") || alpha(a, b));
-  const cols = ["Vin", "Millésime", "Appellation", ...(groupe === "couleur" ? [] : ["Couleur"]), ...(groupe === "emplacement" ? [] : ["Emplacement"]), "Garde", ...(prix ? ["Prix"] : []), "Qté"];
-  const ligne = v => `<tr><td><b>${esc(v.nom)}</b>${v.producteur ? `<br>${esc(v.producteur)}` : ""}${Number(v.format_cl) !== 75 ? ` (${nb(v.format_cl, 1)} cl)` : ""}</td><td>${v.millesime ?? ""}</td><td>${esc(v.appellation)}</td>
+  const cols = [...(photos ? ["Photo"] : []), "Vin", "Millésime", "Appellation", ...(groupe === "couleur" ? [] : ["Couleur"]), ...(groupe === "emplacement" ? [] : ["Emplacement"]), "Garde", ...(prix ? ["Prix"] : []), "Qté"];
+  const ligne = v => `<tr>${photos ? `<td class="photo">${photosDe(v.id).length ? image(photosDe(v.id)[0], `Étiquette de ${v.nom}`) : ""}</td>` : ""}<td><b>${esc(v.nom)}</b>${v.producteur ? `<br>${esc(v.producteur)}` : ""}${Number(v.format_cl) !== 75 ? ` (${nb(v.format_cl, 1)} cl)` : ""}</td><td>${v.millesime ?? ""}</td><td>${esc(v.appellation)}</td>
     ${groupe === "couleur" ? "" : `<td>${COULEURS[v.couleur]}</td>`}${groupe === "emplacement" ? "" : `<td>${esc(v.emplacement)}</td>`}<td>${garde(v)}</td>${prix ? `<td class="n">${v.prix_achat != null ? euros(v.prix_achat) : ""}</td>` : ""}<td class="n">${v.quantite}</td></tr>`;
   const sansPrix = somme(vins.filter(v => v.prix_achat == null));
   return `<header><h1>La cave de Damien</h1><p>${bouteilles(somme(vins))}, ${nb(vins.length)} vin${vins.length > 1 ? "s" : ""}, au ${dateFr(aujourdhui())}</p>
@@ -630,7 +632,8 @@ document.addEventListener("change", e => {
   if (e.target.name === "theme") THEME.choisir(e.target.value);
   if (e.target.id === "imp-groupe") impression.groupe = e.target.value;
   if (e.target.id === "imp-prix") impression.prix = e.target.checked;
-  if (e.target.id.startsWith("imp-")) document.getElementById("feuille").innerHTML = feuilleListe();
+  if (e.target.id === "imp-photos") impression.photos = e.target.checked;
+  if (e.target.id.startsWith("imp-")) { document.getElementById("feuille").innerHTML = feuilleListe(); poserPhotos(); }
 });
 document.addEventListener("submit", async e => {
   e.preventDefault();
