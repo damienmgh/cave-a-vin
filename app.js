@@ -5,6 +5,7 @@ const MOTIFS = { achat: "Entrée", bue: "Bue", offerte: "Offerte", perdue: "Perd
 
 // La plus récente en premier : elle donne le numéro affiché sur l'écran principal.
 const VERSIONS = [
+  { numero: "1.6.1", date: "2026-12-31", nouveautes: ["Gestion du stock mini et maxi directement sur la fiche du vin"] },
   { numero: "1.6", date: "2026-12-31", nouveautes: ["Gestion du stock mini et maxi, activée vin par vin", "Onglet Réapprovisionner avec les quantités à commander", "Impression de la liste de réapprovisionnement", "Utilisateurs administrateurs ou en lecture seule"] },
   { numero: "1.5", date: "2026-12-31", nouveautes: ["Photos en option dans la liste à imprimer"] },
   { numero: "1.4", date: "2026-12-31", nouveautes: ["Logo sur tous les écrans : un appui ramène à l'accueil", "Confirmation avant de quitter une fiche non enregistrée"] },
@@ -179,7 +180,7 @@ function liste() {
     zone.innerHTML = !D.vins.length
       ? `<div class="vide"><h2>La cave est vide</h2><p class="ecriture">Photographiez une première étiquette pour commencer.</p><a class="bouton ecriture" href="#nouveau">Ajouter un vin</a></div>`
       : `<div class="vide"><h2>Aucun vin ici</h2><p>${filtre.vue === "boire" && !mots.length ? "Aucune bouteille n'arrive en fin de garde."
-        : filtre.vue === "reappro" && !mots.length && !filtre.couleur ? (D.vins.some(v => v.suivi_stock) ? "Tous les vins suivis sont au-dessus de leur stock mini." : "Pour suivre un vin, ouvrez sa fiche, « Modifier », puis cochez « Gérer le stock de ce vin ».") : "Modifiez la recherche ou retirez un filtre."}</p></div>`;
+        : filtre.vue === "reappro" && !mots.length && !filtre.couleur ? (D.vins.some(v => v.suivi_stock) ? "Tous les vins suivis sont au-dessus de leur stock mini." : "Pour suivre un vin, ouvrez sa fiche et cochez « Gérer le stock de ce vin ».") : "Modifiez la recherche ou retirez un filtre."}</p></div>`;
     return;
   }
   const reappro = filtre.vue === "reappro";
@@ -206,6 +207,19 @@ const infosVin = v => [["Appellation", v.appellation], ["Région", [v.region, v.
     ["Format", `${nb(v.format_cl, 1)} cl`], ["Garde", v.boire_de && v.boire_a ? `De ${v.boire_de} à ${v.boire_a}` : v.boire_de ? `À partir de ${v.boire_de}` : v.boire_a ? `Jusqu'en ${v.boire_a}` : ""],
     ["Prix d'achat", v.prix_achat != null ? euros(v.prix_achat) : ""], ["Acheté chez", v.fournisseur], ["Stock suivi", v.suivi_stock ? `Mini ${v.stock_min}, maxi ${v.stock_max}` : ""], ["Remarques", v.remarques]].filter(([, x]) => x);
 
+const champsStock = (v, bouton = "") => `<label class="case"><input type="checkbox" name="suivi_stock" ${v.suivi_stock ? "checked" : ""}> Gérer le stock de ce vin</label>
+      <fieldset id="mini-maxi" ${v.suivi_stock ? "" : "hidden disabled"}><div class="deux">
+        <label>Stock mini<small>Seuil de commande</small><input class="champ" type="number" inputmode="numeric" name="stock_min" min="0" max="9999" step="1" value="${esc(v.stock_min ?? "")}"></label>
+        <label>Stock maxi<small>Niveau à retrouver</small><input class="champ" type="number" inputmode="numeric" name="stock_max" min="1" max="9999" step="1" value="${esc(v.stock_max ?? "")}"></label></div>${bouton}</fieldset>`;
+// Rend les champs à enregistrer, ou le message d'erreur à afficher.
+function lireStock(f, x) {
+  if (!f.elements.suivi_stock.checked) return { suivi_stock: false };
+  const stock_min = Number(x.stock_min || 0), stock_max = Number(x.stock_max || 0);
+  if (!stock_max) return "Indiquez le stock maxi.";
+  if (stock_max <= stock_min) return "Le stock maxi doit être supérieur au stock mini.";
+  return { suivi_stock: true, stock_min, stock_max };
+}
+
 function ecranVin(id) {
   const v = vinDe(id);
   if (!v) return ecranAbsent();
@@ -225,6 +239,7 @@ function ecranVin(id) {
       <div class="range" style="margin-top:.6rem" aria-hidden="true">${`<i class="capsule c-${v.couleur}"></i>`.repeat(Math.min(v.quantite, 36))}</div></div>
       <div class="actions ecriture"><button class="bouton" data-action="sortir" ${v.quantite ? "" : "disabled"}>Sortir une bouteille</button>
       <button class="bouton second" data-action="mouvement">Entrée ou sortie</button></div></section>
+    <form class="suivi ecriture" data-form="stock" data-id="${esc(id)}">${champsStock(v, `<button class="bouton">Enregistrer le mini et le maxi</button>`)}<p class="erreur" role="alert"></p></form>
     <section class="bloc"><div class="ligne"><h2>Dégustations</h2><button class="lien ecriture" data-action="note">Ajouter une note</button></div>
       ${notes.length ? `<ul class="notes">${notes.map(n => ligneNote(n)).join("")}</ul>` : `<p class="doux-texte">Aucune note pour ce vin.</p>`}</section>
     <section class="bloc"><h2>Détails</h2><dl class="infos">${infos.map(([k, x]) => `<dt>${k}</dt><dd>${esc(x)}</dd>`).join("")}</dl></section>
@@ -381,10 +396,7 @@ function ecranFormulaire(id) {
     <div class="deux">${champ("prix_achat", "Prix par bouteille (€)", `type="number" inputmode="decimal" min="0" step="0.01"`)}
       <label>Format<select class="champ" name="format_cl">${[...new Set([37.5, 50, 75, 150, 300, Number(v.format_cl)])].sort((a, b) => a - b).map(f => `<option value="${f}" ${Number(v.format_cl) === f ? "selected" : ""}>${nb(f, 1)} cl</option>`).join("")}</select></label></div>
     ${champ("fournisseur", "Acheté chez", "list='l-fournisseur' autocomplete='off'")}
-    <div class="suivi"><label class="case"><input type="checkbox" name="suivi_stock" ${v.suivi_stock ? "checked" : ""}> Gérer le stock de ce vin</label>
-      <fieldset id="mini-maxi" ${v.suivi_stock ? "" : "hidden disabled"}><div class="deux">
-        <label>Stock mini<small>Seuil de commande</small><input class="champ" type="number" inputmode="numeric" name="stock_min" min="0" max="9999" step="1" value="${val("stock_min")}"></label>
-        <label>Stock maxi<small>Niveau à retrouver</small><input class="champ" type="number" inputmode="numeric" name="stock_max" min="1" max="9999" step="1" value="${val("stock_max")}"></label></div></fieldset></div>
+    <div class="suivi">${champsStock(v)}</div>
     <label>Remarques<textarea class="champ" name="remarques">${val("remarques")}</textarea></label>
     ${["producteur", "emplacement", "appellation", "region", "pays", "fournisseur"].map(suggestions).join("")}
     <p class="erreur" role="alert"></p>
@@ -656,13 +668,10 @@ const formulaires = {
     const { quantite, ...c } = x;
     for (const k in c) c[k] = c[k].trim() || null;
     for (const k of ["millesime", "boire_de", "boire_a", "prix_achat", "format_cl"]) c[k] = c[k] === null ? null : Number(c[k]);
-    c.suivi_stock = f.elements.suivi_stock.checked;
-    if (c.suivi_stock) {
-      c.stock_min = Number(c.stock_min ?? 0);
-      c.stock_max = c.stock_max === null ? null : Number(c.stock_max);
-      if (!c.stock_max) return (f.querySelector(".erreur").textContent = "Indiquez le stock maxi.");
-      if (c.stock_max <= c.stock_min) return (f.querySelector(".erreur").textContent = "Le stock maxi doit être supérieur au stock mini.");
-    }
+    const stock = lireStock(f, x);
+    if (typeof stock === "string") return (f.querySelector(".erreur").textContent = stock);
+    delete c.stock_min; delete c.stock_max;
+    Object.assign(c, stock);
     if (!c.nom) return (f.querySelector(".erreur").textContent = "Indiquez le nom du vin.");
     if (c.boire_de && c.boire_a && c.boire_de > c.boire_a) return (f.querySelector(".erreur").textContent = "La période de garde se termine avant de commencer.");
     if (f.dataset.id) {
@@ -679,6 +688,14 @@ const formulaires = {
     for (const p of aEnvoyer) try { await envoyer(v.id, p.type, p.blob); } catch (e) { console.error(e); incident ||= "une photo n'a pas été envoyée"; }
     location.replace("#vin-" + v.id);
     dire(incident ? `Vin ajouté, mais ${incident}. Complétez la fiche.` : "Vin ajouté");
+  },
+  async stock(f, x) {
+    const c = lireStock(f, x);
+    if (typeof c === "string") return (f.querySelector(".erreur").textContent = c);
+    remplacer("vins", await source.modifier("vins", f.dataset.id, c));
+    afficher();
+    const n = aCommander(vinDe(f.dataset.id));
+    dire(!c.suivi_stock ? "Stock non suivi" : n ? `${bouteilles(n)} à réapprovisionner` : "Mini et maxi enregistrés");
   },
   async note(f, x) {
     const c = { vin_id: f.dataset.vin, date: x.date, note: x.note === "" ? null : Number(x.note), commentaire: x.commentaire.trim() || null, accord: x.accord.trim() || null };
@@ -715,7 +732,7 @@ document.addEventListener("click", e => {
   liste();
 });
 document.addEventListener("input", e => {
-  if (e.target.closest("[data-form=vin]")) e.target.closest("form").dataset.touche = "1";
+  if (e.target.closest("[data-form=vin], [data-form=stock]")) e.target.closest("form").dataset.touche = "1";
   if (e.target.id === "recherche") { filtre.texte = e.target.value; liste(); }
   if (e.target.id === "couleur") { filtre.couleur = e.target.value; montrerFiltre(); liste(); }
   if (e.target.id === "tri") { filtre.tri = e.target.value; liste(); }
@@ -724,7 +741,9 @@ document.addEventListener("change", e => {
   if (e.target.name === "suivi_stock") {
     const zone = document.getElementById("mini-maxi");
     zone.hidden = zone.disabled = !e.target.checked;
-    if (e.target.checked) zone.querySelector("input").focus();
+    const f = e.target.form;
+    if (e.target.checked) { f.dataset.touche = "1"; zone.querySelector("input").focus(); }
+    else if (f.dataset.form === "stock") { delete f.dataset.touche; if (vinDe(f.dataset.id).suivi_stock) f.requestSubmit(); }
   }
   if (e.target.matches("[data-form=vin] select")) e.target.dataset.saisi = "1";
   if (e.target.name === "theme") THEME.choisir(e.target.value);
@@ -761,7 +780,7 @@ function afficher() {
 addEventListener("hashchange", () => { if (dialogue.open) dialogue.close(); afficher(); });
 
 async function rafraichir() {
-  if (!connecte || occupe || dialogue.open || source.demo || /nouveau|modifier|imprimer|reappro/.test(location.hash)) return;
+  if (!connecte || occupe || dialogue.open || source.demo || document.querySelector("[data-form=stock][data-touche]") || /nouveau|modifier|imprimer|reappro/.test(location.hash)) return;
   try { D = await source.charger(); afficher(); } catch (e) { console.error(e); if (e.sansAcces) sortirSansAcces(e); }
 }
 async function sortirSansAcces(e) { await source.deconnecter(); connecte = false; ecranConnexion(e.message); }

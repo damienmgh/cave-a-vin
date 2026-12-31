@@ -87,6 +87,7 @@ button { cursor: pointer; }
 .suivi { border: 1px solid var(--trait); border-radius: .5rem; padding: .4rem .8rem; }
 .suivi fieldset { border: 0; margin: 0; padding: 0 0 .6rem; min-width: 0; }
 .suivi .deux label { align-content: end; }
+form.suivi { margin-top: 1rem; } form.suivi .bouton { margin-top: .8rem; } form.suivi .erreur:empty { display: none; }
 
 /* Liste */
 .vin { display: grid; grid-template-columns: 3.4rem 1fr auto; gap: .9rem; align-items: center; padding: .7rem 0; border-bottom: 1px solid var(--trait); color: inherit; text-decoration: none; }
