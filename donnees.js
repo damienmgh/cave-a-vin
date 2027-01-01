@@ -164,6 +164,10 @@ function sourceDemo() {
   V("Peaux Dorées", "Domaine Lestrange", "Vin de France", "Alsace", "France", an - 2, "orange", 3, "Casier C4", an - 1, an + 2, 23, { cepages: "Gewurztraminer" });
   V("Grains d'Octobre", "Château Vermeil", "Sauternes", "Bordeaux", "France", an - 14, "doux", 2, "Casier D4", an - 6, an + 15, 42, { format_cl: 37.5 });
   const d = V("Riserva", "Podere Scarlini", "Chianti Classico", "Toscane", "Italie", an - 9, "rouge", 0, "Casier A1", an - 4, an, 24, { suivi_stock: true, stock_min: 0, stock_max: 6, fournisseur: "Vins Delcourt", cepages: "Sangiovese" });
+  const w = V("Glen Arravoch", "Arravoch Distillery", "Islay Single Malt", "Islay", "Écosse", null, "spiritueux", 1, "Bar", null, null, 62, { format_cl: 70, spiritueux: "Whisky", age: "12 ans", degre: 46 });
+  V("Habitation Beauséjour", "Distillerie Beauséjour", "Rhum agricole de Martinique", "Martinique", "France", null, "spiritueux", 2, "Bar", null, null, 48, { format_cl: 70, spiritueux: "Rhum", age: "VSOP", degre: 43 });
+  G(w, 17, "Tourbe élégante, longue finale saline.", null, 3, { service: "Avec un peu d'eau", teinte: "Or", larmes: "Épaisses et lentes", nez: "Intense", alcool_nez: "Fondu", aromes: { "Fumé": ["Tourbe", "Cendre"], "Marin": ["Iode"], "Fruité": ["Citron"] }, eau: "S'ouvre",
+    attaque: "Ronde", texture: "Huileuse", alcool: "Bien intégré", sucre: "Sec", bouche: { "Fumé": ["Fumée"], "Boisé": ["Vanille"] }, equilibre: "Équilibré", longueur: "Longue, plus de 30 s", finale: ["Fumée", "Sèche"], mets: ["Digestif", "Chocolat noir"], racheter: "Oui" });
   G(a, 16.5, "Cerise noire et sous-bois, tanins fondus. Ouvrir une heure avant.", "Magret de canard", 40, { teinte: "Grenat", intensite: "Soutenue", brillance: "Brillant", limpidite: "Limpide", nez: "Ouvert", aromes: { "Fruité": ["Cerise", "Kirsch"], "Végétal": ["Sous-bois"] },
     attaque: "Souple", acidite: "Moyenne", sucre: "Sec", tanins: "Légers", corps: "Svelte", bouche: { "Fruité": ["Cerise"], "Végétal": ["Sous-bois"] }, equilibre: "Équilibré", longueur: "Longue, plus de 10 s", mets: ["Volaille"], racheter: "Oui" });
   G(null, 15.5, "Goûté au verre, très agréable à l'apéritif.", null, 6, { teinte: "Jaune citron", intensite: "Claire", brillance: "Brillant", nez: "Aromatique", aromes: { "Fruité": ["Citron", "Poire"], "Floral": ["Acacia"] },
@@ -178,7 +182,7 @@ function sourceDemo() {
   function etiquette(v, type) {
     const c = document.createElement("canvas"); c.width = 600; c.height = 800;
     const x = c.getContext("2d");
-    const verre = { blanc: "#5d6b3a", bulles: "#2f4a33", rose: "#c98f86", doux: "#a9762c" }[v.couleur] || "#1d2b22";
+    const verre = { blanc: "#5d6b3a", bulles: "#2f4a33", rose: "#c98f86", doux: "#a9762c", spiritueux: "#7a4518" }[v.couleur] || "#1d2b22";
     x.fillStyle = verre; x.fillRect(0, 0, 600, 800);
     x.fillStyle = "rgba(255,255,255,.10)"; x.fillRect(48, 0, 26, 800);
     x.fillStyle = "#f7f7f2"; x.fillRect(90, 150, 420, 500);
@@ -188,7 +192,7 @@ function sourceDemo() {
       x.font = "600 34px 'Bricolage Grotesque', sans-serif"; x.fillText(v.producteur, 300, 260, 350);
       x.font = "700 44px 'Bricolage Grotesque', sans-serif"; x.fillText(v.nom, 300, 370, 350);
       x.font = "400 28px 'Bricolage Grotesque', sans-serif"; x.fillText(v.appellation, 300, 430, 350);
-      x.font = "700 60px 'Bricolage Grotesque', sans-serif"; x.fillText(v.millesime || "Brut", 300, 560);
+      x.font = "700 60px 'Bricolage Grotesque', sans-serif"; x.fillText(v.millesime || v.age || "Brut", 300, 560);
     } else {
       x.font = "400 26px 'Bricolage Grotesque', sans-serif";
       ["Mis en bouteille", "au domaine", v.region, v.pays, `${String(v.format_cl).replace(".", ",")} cl`, "Contient des sulfites"]
@@ -224,7 +228,7 @@ function sourceDemo() {
     },
     async mettreEnCave(noteId, quantite, emplacement) {
       const n = base.degustations.find(n => n.id === noteId), { occasion, ...vin } = n.vin;
-      const v = await this.ajouter("vins", { format_cl: 75, ...vin, emplacement });
+      const v = await this.ajouter("vins", { format_cl: vin.couleur === "spiritueux" ? 70 : 75, ...vin, emplacement });
       if (quantite) await this.ajouter("mouvements", { vin_id: v.id, delta: quantite, motif: "achat" });
       n.vin_id = v.id;
       for (const p of base.photos) if (p.degustation_id === noteId) { p.vin_id = v.id; p.degustation_id = null; }

@@ -10,7 +10,7 @@
   --fond: #E9EFEB; --surface: #FBFDFC; --trait: #C6D3CC;
   --encre: #13241D; --encre-2: #4C6157;
   --action: #1E6049; --sur-action: #FFFFFF; --alerte: #9A1F3A;
-  --rouge: #7A1532; --blanc: #E3CF6B; --rose: #EDA59B; --orange: #DB6B2C; --bulles: #C9D7A6; --doux: #D08F24; --fortifie: #54281B;
+  --rouge: #7A1532; --blanc: #E3CF6B; --rose: #EDA59B; --orange: #DB6B2C; --bulles: #C9D7A6; --doux: #D08F24; --fortifie: #54281B; --spiritueux: #A9561E;
 }
 :root[data-theme=sombre] { color-scheme: dark;
   --verre: #0F2A21; --fond: #0C1B16; --surface: #142A22; --trait: #2C473C;
@@ -65,7 +65,7 @@ button { cursor: pointer; }
 .c-blanc { --c: var(--blanc); --t: #2b2508; } .c-rose { --c: var(--rose); --t: #3a1410; }
 .c-orange { --c: var(--orange); --t: #2a0f02; }
 .c-bulles { --c: var(--bulles); --t: #1f2a0d; } .c-doux { --c: var(--doux); --t: #241603; }
-.c-fortifie { --c: var(--fortifie); }
+.c-fortifie { --c: var(--fortifie); } .c-spiritueux { --c: var(--spiritueux); }
 .c-vide { --c: transparent; --t: var(--encre-2); box-shadow: inset 0 0 0 1.5px var(--trait); }
 
 .couleurs { display: flex; gap: .35rem; margin: 1rem -.35rem 0; overflow-x: auto; scrollbar-width: none; padding: .25rem 0; }
@@ -215,7 +215,7 @@ dialog img { width: 100%; max-height: 68dvh; object-fit: contain; display: block
 .degustation .haut { display: flex; justify-content: space-between; gap: 1rem; } .degustation .haut dl { flex: 1; } .degustation .photos { margin: 0; } .degustation .photos img { height: 11rem; max-width: 9rem; }
 .a-cocher { display: inline-flex; align-items: center; gap: .3rem; margin-right: .8rem; white-space: nowrap; } .a-cocher i { width: .72rem; height: .72rem; border: 1px solid #333; border-radius: 2px; }
 .a-la-main { line-height: 1.25; } .a-la-main h2 { margin: .5rem 0 .25rem; } .a-la-main .infos { gap: .12rem 1rem; }
-@media print { .feuille.a-la-main { font-size: 8.4pt; } .a-la-main header { margin-bottom: .3rem; } }
+@media print { .feuille.a-la-main { font-size: 8.4pt; } .a-la-main header { margin-bottom: .3rem; } .a-la-main .dense { font-size: 7.9pt; line-height: 1.18; } .dense h2 { margin: .35rem 0 .15rem; font-size: 10pt; } .dense .infos { gap: .06rem 1rem; } .dense .a-remplir { padding-top: .4rem; } .dense .libre-texte { height: 2.4rem; } }
 .lignes { display: grid; grid-template-columns: 2fr 1fr; gap: 0 1.5rem; } .a-remplir { border-bottom: 1px solid #888; padding: .55rem 0 .1rem; color: #444; } .libre-texte { height: 3rem; }
 
 @page { size: A4; margin: 14mm; }
@@ -249,3 +249,4 @@ dialog img { width: 100%; max-height: 68dvh; object-fit: contain; display: block
 .suites { grid-column: 1 / -1; display: flex; flex-wrap: wrap; gap: 0 1.3rem; }
 .vignettes { grid-column: 1 / -1; display: flex; gap: .5rem; margin-top: .3rem; } .vignettes button { border: 0; padding: 0; background: none; }
 .vierge { margin: -1.1rem 0 1rem; }
+form[data-nature="vin"] .si-spiritueux, form[data-nature="spiritueux"] .si-vin { display: none; }
