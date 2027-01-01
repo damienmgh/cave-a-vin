@@ -5,6 +5,7 @@ const MOTIFS = { achat: "Entrée", bue: "Bue", offerte: "Offerte", perdue: "Perd
 
 // La plus récente en premier : elle donne le numéro affiché sur l'écran principal.
 const VERSIONS = [
+  { numero: "1.7.1", date: "2027-01-01", nouveautes: ["Dégustation : arômes détaillés en bouche, comme au nez"] },
   { numero: "1.7", date: "2026-12-31", nouveautes: ["Fiche de dégustation à cocher : œil, nez, bouche, harmonie", "Dégustation libre pour un vin hors cave, avec photos et lecture d'étiquette", "Ajout à la cave d'un vin dégusté ailleurs", "Impression de la fiche de dégustation, remplie ou vierge"] },
   { numero: "1.6.1", date: "2026-12-31", nouveautes: ["Gestion du stock mini et maxi directement sur la fiche du vin"] },
   { numero: "1.6", date: "2026-12-31", nouveautes: ["Gestion du stock mini et maxi, activée vin par vin", "Onglet Réapprovisionner avec les quantités à commander", "Impression de la liste de réapprovisionnement", "Utilisateurs administrateurs ou en lecture seule"] },

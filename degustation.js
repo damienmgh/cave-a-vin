@@ -58,14 +58,14 @@ const ETAPES = [
     { cle: "effervescence", nom: "Effervescence", plusieurs: true, choix: ["Bulles fines", "Grosses bulles", "Cordon persistant", "Mousse légère", "Mousse crémeuse"], pour: ["bulles"] }] },
   { nom: "Le nez", aide: "Sentez d'abord sans remuer, puis après avoir fait tourner le vin.", criteres: [
     { cle: "nez", nom: "Intensité des arômes", choix: ["Discret", "Ouvert", "Aromatique", "Intense"] },
-    { cle: "aromes" }] },
+    { cle: "aromes", nom: "Arômes", familles: true }] },
   { nom: "La bouche", aide: "Prenez une petite gorgée, aspirez un peu d'air et faites circuler le vin.", criteres: [
     { cle: "attaque", nom: "Attaque", choix: ["Souple", "Franche", "Vive", "Moelleuse"] },
     { cle: "acidite", nom: "Acidité", choix: ["Faible", "Moyenne", "Puissante"] },
     { cle: "sucre", nom: "Sucre", choix: ["Sec", "Légèrement sucré", "Moyennement doux", "Doux"] },
     { cle: "tanins", nom: "Tanins", choix: ["Légers", "Moyens", "Prononcés"], pour: ["rouge", "fortifie", "orange"] },
     { cle: "corps", nom: "Corps", choix: ["Léger", "Svelte", "Structuré", "Charpenté", "Gras"] },
-    { cle: "bouche", nom: "Arômes en bouche", plusieurs: true, choix: famillesDe },
+    { cle: "bouche", nom: "Arômes en bouche", familles: true },
     { cle: "equilibre", nom: "Équilibre", choix: c => ["Équilibré", "Trop acide", "Trop d'alcool", "Trop sucré", ...(["rouge", "fortifie", "orange"].includes(c) ? ["Trop tannique"] : [])] },
     { cle: "longueur", nom: "Longueur", aide: "Comptez les secondes pendant lesquelles les arômes persistent.", choix: ["Courte, moins de 5 s", "Moyenne, 5 à 10 s", "Longue, plus de 10 s"] }] },
   { nom: "L'harmonie", aide: "", criteres: [
@@ -75,6 +75,9 @@ const ETAPES = [
 const OCCASIONS = ["Restaurant", "Chez des amis", "Chez le vigneron", "Salon ou foire", "Soirée dégustation", "À la maison"];
 
 const photosNote = id => { const o = Object.keys(TYPES_PHOTO); return D.photos.filter(p => p.degustation_id === id).sort((a, b) => o.indexOf(a.type) - o.indexOf(b.type)); };
+// Jusqu'à la 1.7, les arômes en bouche étaient une simple liste de familles.
+const parFamille = x => Array.isArray(x) ? Object.fromEntries(x.map(f => [f, []])) : x || {};
+const texteAromes = (x, mot = t => t) => Object.entries(parFamille(x)).map(([f, l]) => mot(f) + (l.length ? ` (${l.map(minuscule).join(", ")})` : "")).join(", ");
 const vinDeNote = n => vinDe(n.vin_id) || n.vin || { nom: "Vin supprimé" };
 const listeChoix = (c, couleur) => typeof c.choix === "function" ? c.choix(couleur) : c.choix;
 const criteresDe = (etape, couleur) => etape.criteres.filter(c => !c.pour || c.pour.includes(couleur));
@@ -89,10 +92,10 @@ function dessinerEtapes(couleur, d) {
   const zone = document.getElementById("etapes");
   if (!couleur) return void (zone.innerHTML = `<p class="bandeau">Choisissez la couleur du vin : la fiche affichera les teintes et les arômes qui lui correspondent.</p>`);
   zone.innerHTML = ETAPES.map(e => `<section class="etape"><h2>${e.nom}</h2>${e.aide ? `<p class="doux-texte">${e.aide}</p>` : ""}${criteresDe(e, couleur).map(c => {
-    if (c.cle === "aromes") {
-      const ouvertes = Object.keys(d.aromes || {});
-      return critere("Familles d'arômes", "plusieurs choix", cases("famille", famillesDe(couleur), ouvertes, true), "Cochez une famille pour préciser les arômes.") +
-        famillesDe(couleur).map(f => `<div class="famille" data-famille="${esc(f)}" ${ouvertes.includes(f) ? "" : "hidden"}><h3>${f}</h3>${groupesDe(f, couleur).map(([g, l]) => `${g ? `<p class="doux-texte">${g}</p>` : ""}${cases("arome", l, d.aromes?.[f] || [], true)}`).join("")}</div>`).join("");
+    if (c.familles) {
+      const dits = parFamille(d[c.cle]), ouvertes = Object.keys(dits);
+      return `<div class="zone-aromes" data-zone="${c.cle}">` + critere(c.cle === "aromes" ? "Familles d'arômes" : c.nom, "plusieurs choix", cases("famille", famillesDe(couleur), ouvertes, true), "Cochez une famille pour préciser les arômes.") +
+        famillesDe(couleur).map(f => `<div class="famille" data-famille="${esc(f)}" ${ouvertes.includes(f) ? "" : "hidden"}><h3>${f}</h3>${groupesDe(f, couleur).map(([g, l]) => `${g ? `<p class="doux-texte">${g}</p>` : ""}${cases("arome", l, dits[f] || [], true)}`).join("")}</div>`).join("") + "</div>";
     }
     return critere(c.nom, c.plusieurs ? "plusieurs choix" : "", cases(c.cle, listeChoix(c, couleur), [].concat(d[c.cle] ?? []), c.plusieurs, c.cle === "teinte" && TEINTES[couleur]), c.aide);
   }).join("")}</section>`).join("");
@@ -101,9 +104,9 @@ function dessinerEtapes(couleur, d) {
 function lireDetails(f) {
   const d = {}, coches = (cle, racine = f) => [...racine.querySelectorAll(`[data-cle="${cle}"]:checked`)].map(i => i.value);
   for (const c of ETAPES.flatMap(e => e.criteres)) {
-    if (c.cle === "aromes") {
-      const familles = coches("famille");
-      if (familles.length) d.aromes = Object.fromEntries(familles.map(x => [x, [...new Set(coches("arome", f.querySelector(`[data-famille="${x}"]`)))]]));
+    if (c.familles) {
+      const zone = f.querySelector(`[data-zone="${c.cle}"]`), familles = zone ? coches("famille", zone) : [];
+      if (familles.length) d[c.cle] = Object.fromEntries(familles.map(x => [x, [...new Set(coches("arome", zone.querySelector(`[data-famille="${x}"]`)))]]));
     } else {
       const l = coches(c.cle);
       if (l.length) d[c.cle] = c.plusieurs ? l : l[0];
@@ -144,7 +147,7 @@ function caseCochee(i) {
   const f = i.form;
   f.dataset.touche = "1";
   if (i.checked && i.closest("[data-unique]")) i.closest("[data-unique]").querySelectorAll("input").forEach(x => { if (x !== i) x.checked = false; });
-  if (i.dataset.cle === "famille") f.querySelector(`[data-famille="${i.value}"]`).hidden = !i.checked;
+  if (i.dataset.cle === "famille") i.closest("[data-zone]").querySelector(`[data-famille="${i.value}"]`).hidden = !i.checked;
   if (i.dataset.cle === "couleur") {
     const c = i.checked ? Object.keys(COULEURS).find(k => COULEURS[k] === i.value) : "";
     const d = lireDetails(f);
@@ -207,10 +210,10 @@ function feuilleNote(n) {
   const photos = (n.vin_id ? photosDe(n.vin_id) : photosNote(n.id)).slice(0, 2);
   const infos = [["Producteur", v.producteur], ["Appellation", v.appellation], ["Région", [v.region, v.pays].filter(Boolean).join(", ")], ["Cépages", v.cepages], ["Couleur", COULEURS[v.couleur]],
     ["Date", dateFr(n.date)], ["Occasion", n.vin?.occasion], ["Note", n.note != null ? `${nb(n.note, 1)}/20` : ""]].filter(([, x]) => x);
-  const valeur = (c, x) => c.cle === "aromes" ? Object.entries(x).map(([f, l]) => f + (l.length ? ` (${l.map(minuscule).join(", ")})` : "")).join(", ") : [].concat(x).join(", ");
+  const valeur = (c, x) => c.familles ? texteAromes(x) : [].concat(x).join(", ");
   return `<header><h1>${esc(titre(v))}</h1><p>Fiche de dégustation</p></header>
     <div class="haut"><dl class="infos">${infos.map(([k, x]) => `<dt>${k}</dt><dd>${esc(x)}</dd>`).join("")}</dl><div class="photos">${photos.map(p => `<figure>${image(p, TYPES_PHOTO[p.type])}</figure>`).join("")}</div></div>
-    ${ETAPES.map(e => { const l = e.criteres.filter(c => d[c.cle] && Object.keys(d[c.cle]).length); return l.length ? `<section><h2>${e.nom}</h2><dl class="infos">${l.map(c => `<dt>${c.nom || "Arômes"}</dt><dd>${esc(valeur(c, d[c.cle]))}</dd>`).join("")}</dl></section>` : ""; }).join("")}
+    ${ETAPES.map(e => { const l = e.criteres.filter(c => d[c.cle] && Object.keys(d[c.cle]).length); return l.length ? `<section><h2>${e.nom}</h2><dl class="infos">${l.map(c => `<dt>${c.nom}</dt><dd>${esc(valeur(c, d[c.cle]))}</dd>`).join("")}</dl></section>` : ""; }).join("")}
     ${n.accord || n.commentaire ? `<section><h2>Commentaire</h2>${n.accord ? `<p>Servi avec ${esc(n.accord)}.</p>` : ""}<p class="texte">${esc(n.commentaire)}</p></section>` : ""}
     <footer>La cave de Damien, imprimé le ${dateFr(aujourdhui())}</footer>`;
 }
@@ -221,7 +224,7 @@ function feuilleVierge(couleur) {
     <div class="lignes">${["Nom", "Date", "Producteur", "Millésime", "Appellation", "Occasion"].map(trait).join("")}</div>
     ${ETAPES.map(e => `<section><h2>${e.nom}</h2><dl class="infos">${criteresDe(e, couleur).map(c => c.cle === "aromes"
       ? famillesDe(couleur).map(f => `<dt>${f}</dt><dd>${cocher([...new Set(groupesDe(f, couleur).flatMap(([, l]) => l))])}</dd>`).join("")
-      : `<dt>${c.nom}</dt><dd>${cocher(listeChoix(c, couleur))}</dd>`).join("")}</dl></section>`).join("")}
+      : c.familles ? `<dt>${c.nom}</dt><dd>${cocher(famillesDe(couleur))}<div class="a-remplir">Précisez</div></dd>` : `<dt>${c.nom}</dt><dd>${cocher(listeChoix(c, couleur))}</dd>`).join("")}</dl></section>`).join("")}
     <div class="lignes">${trait("Note sur 20")}${trait("Plat")}</div><div class="a-remplir libre-texte">Commentaire</div>`;
 }
 
@@ -232,7 +235,7 @@ function resumeEtapes(n) {
   return ETAPES.map(e => [e.nom, e.criteres.map(c => {
     const x = d[c.cle];
     if (!x || !Object.keys(x).length) return "";
-    if (c.cle === "aromes") return "Arômes : " + Object.entries(x).map(([f, l]) => minuscule(f) + (l.length ? ` (${l.map(minuscule).join(", ")})` : "")).join(", ");
+    if (c.familles) return `${c.nom} : ${texteAromes(x, minuscule)}`;
     return `${c.nom} : ${[].concat(x).map(minuscule).join(", ")}`;
   }).filter(Boolean).join(". ")]).filter(([, t]) => t);
 }

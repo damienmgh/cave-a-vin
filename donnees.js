@@ -165,7 +165,7 @@ function sourceDemo() {
   V("Grains d'Octobre", "Château Vermeil", "Sauternes", "Bordeaux", "France", an - 14, "doux", 2, "Casier D4", an - 6, an + 15, 42, { format_cl: 37.5 });
   const d = V("Riserva", "Podere Scarlini", "Chianti Classico", "Toscane", "Italie", an - 9, "rouge", 0, "Casier A1", an - 4, an, 24, { suivi_stock: true, stock_min: 0, stock_max: 6, fournisseur: "Vins Delcourt", cepages: "Sangiovese" });
   G(a, 16.5, "Cerise noire et sous-bois, tanins fondus. Ouvrir une heure avant.", "Magret de canard", 40, { teinte: "Grenat", intensite: "Soutenue", brillance: "Brillant", limpidite: "Limpide", nez: "Ouvert", aromes: { "Fruité": ["Cerise", "Kirsch"], "Végétal": ["Sous-bois"] },
-    attaque: "Souple", acidite: "Moyenne", sucre: "Sec", tanins: "Légers", corps: "Svelte", bouche: ["Fruité", "Végétal"], equilibre: "Équilibré", longueur: "Longue, plus de 10 s", mets: ["Volaille"], racheter: "Oui" });
+    attaque: "Souple", acidite: "Moyenne", sucre: "Sec", tanins: "Légers", corps: "Svelte", bouche: { "Fruité": ["Cerise"], "Végétal": ["Sous-bois"] }, equilibre: "Équilibré", longueur: "Longue, plus de 10 s", mets: ["Volaille"], racheter: "Oui" });
   G(null, 15.5, "Goûté au verre, très agréable à l'apéritif.", null, 6, { teinte: "Jaune citron", intensite: "Claire", brillance: "Brillant", nez: "Aromatique", aromes: { "Fruité": ["Citron", "Poire"], "Floral": ["Acacia"] },
     acidite: "Moyenne", sucre: "Sec", equilibre: "Équilibré", longueur: "Moyenne, 5 à 10 s", mets: ["Apéritif"], racheter: "Peut-être" }, { nom: "Les Coteaux du Moulin", producteur: "Domaine Bellerive", appellation: "Pouilly-Fumé", millesime: an - 2, couleur: "blanc", occasion: "Restaurant" });
   const libre = base.degustations.at(-1);
