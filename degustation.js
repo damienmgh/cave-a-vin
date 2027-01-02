@@ -175,7 +175,7 @@ function ecranDegustation({ note, vin }) {
       <div class="deux"><label class="si-spiritueux">Âge<input class="champ" name="age" placeholder="12 ans, VSOP, XO…" value="${val("age")}" autocomplete="off"></label><label class="si-vin">Cépages<input class="champ" name="cepages" value="${val("cepages")}" autocomplete="off"></label>
         <label>Millésime<input class="champ" type="number" inputmode="numeric" name="millesime" min="1800" max="2200" step="1" value="${val("millesime")}"></label></div>
       <div class="si-vin">${critere("Couleur", "", cases("couleur", COULEURS_VIN.map(([, t]) => t), [COULEURS[v.couleur]], false))}</div>
-      ${critere("Occasion", "", cases("occasion", OCCASIONS, [v.occasion], false))}</section>` : ""}
+      ${critere("Occasion", "", cases("occasion", [...new Set([...OCCASIONS, v.occasion].filter(Boolean))], [v.occasion], false))}</section>` : ""}
     <label class="court">Date<input class="champ" type="date" name="date" required value="${esc(n.date)}"></label>
     <div id="etapes"></div>
     <section class="etape"><label class="court">Note sur 20<input class="champ" type="number" inputmode="decimal" name="note" min="0" max="20" step="0.5" value="${esc(n.note ?? "")}"></label>
