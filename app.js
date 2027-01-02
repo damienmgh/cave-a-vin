@@ -11,6 +11,7 @@ const MOTIFS = { achat: "Entrée", bue: "Bue", offerte: "Offerte", perdue: "Perd
 
 // La plus récente en premier : elle donne le numéro affiché sur l'écran principal.
 const VERSIONS = [
+  { numero: "1.8.1", date: "2027-01-02", nouveautes: ["Dégustations : recherche, filtres par couleur, pays et sélection, tri"] },
   { numero: "1.8", date: "2027-01-01", nouveautes: ["Spiritueux : type, degré et âge", "Fiche de dégustation propre aux spiritueux, à l'écran et à imprimer"] },
   { numero: "1.7.1", date: "2027-01-01", nouveautes: ["Dégustation : arômes détaillés en bouche, comme au nez"] },
   { numero: "1.7", date: "2026-12-31", nouveautes: ["Fiche de dégustation à cocher : œil, nez, bouche, harmonie", "Dégustation libre pour un vin hors cave, avec photos et lecture d'étiquette", "Ajout à la cave d'un vin dégusté ailleurs", "Impression de la fiche de dégustation, remplie ou vierge"] },
@@ -263,12 +264,46 @@ function ecranVin(id) {
   poserPhotos();
 }
 
+// Recherche et filtres des dégustations. Les menus ne proposent que ce qui existe dans les notes.
+const NOTES_NEUTRE = { texte: "", couleur: "", pays: "", choix: "", tri: "recent" };
+let filtreNotes = { ...NOTES_NEUTRE };
+const CHOIX_NOTES = { racheter: ["À racheter", n => n.details?.racheter === "Oui"], cave: ["De ma cave", n => n.vin_id], hors: ["Hors cave", n => !n.vin_id] };
+const TRIS_NOTES = { recent: "Tri : récentes", ancien: "Tri : anciennes", note: "Tri : notes", nom: "Tri : nom" };
 function ecranNotes() {
-  const notes = [...D.degustations].sort((a, b) => b.date.localeCompare(a.date) || b.created_at.localeCompare(a.created_at));
-  app.innerHTML = tete(`<h1>Dégustations</h1><p>${notes.length ? `${nb(notes.length)} note${notes.length > 1 ? "s" : ""}` : "Aucune note"}</p>`) +
-    `<main class="page">${bandeau()}<div class="libre ecriture"><a class="bouton" href="#deguster">Dégustation libre</a><p class="doux-texte">Pour un vin ou un spiritueux qui n'est pas dans votre cave.</p></div><p class="vierge"><a class="lien" href="#fichevierge">Imprimer une fiche vierge</a></p>${notes.length ? `<ul class="notes">${notes.map(n => ligneNote(n, true)).join("")}</ul>`
+  const total = D.degustations.length, vins = D.degustations.map(vinDeNote);
+  const couleurs = Object.entries(COULEURS).filter(([c]) => vins.some(v => v.couleur === c));
+  const pays = [...new Map(vins.filter(v => v.pays?.trim()).map(v => [simple(v.pays.trim()), v.pays.trim()]))].sort((a, b) => a[1].localeCompare(b[1], "fr"));
+  if (!couleurs.some(([c]) => c === filtreNotes.couleur)) filtreNotes.couleur = "";
+  if (!pays.some(([p]) => p === filtreNotes.pays)) filtreNotes.pays = "";
+  const menu = (cle, nom, options, vide) => `<label><span class="lecteur">${nom}</span><select data-filtre-note="${cle}">${vide ? `<option value="">${vide}</option>` : ""}${options.map(([k, t]) => `<option value="${esc(k)}" ${filtreNotes[cle] === k ? "selected" : ""}>${esc(t)}</option>`).join("")}</select></label>`;
+  app.innerHTML = tete(`<h1>Dégustations</h1><p id="compte-notes" role="status"></p>`) +
+    `<main class="page">${bandeau()}<div class="libre ecriture"><a class="bouton" href="#deguster">Dégustation libre</a><p class="doux-texte">Pour un vin ou un spiritueux qui n'est pas dans votre cave.</p></div><p class="vierge"><a class="lien" href="#fichevierge">Imprimer une fiche vierge</a></p>
+    ${total ? `<div class="outils notes-outils"><label><span class="lecteur">Rechercher</span><input type="search" data-filtre-note="texte" placeholder="Nom, arôme, commentaire…" value="${esc(filtreNotes.texte)}"></label>
+      ${menu("couleur", "Couleur", couleurs, "Couleur")}${menu("pays", "Pays", pays, "Pays")}${menu("choix", "Sélection", Object.entries(CHOIX_NOTES).map(([k, [t]]) => [k, t]), "Toutes")}${menu("tri", "Trier par", Object.entries(TRIS_NOTES))}</div><div id="liste-notes"></div>`
       : `<div class="vide"><h2>Pas encore de note</h2><p>Ouvrez une fiche, puis « Déguster ».</p></div>`}</main>${barre("notes")}`;
-  poserPhotos();
+  listeNotes();
+}
+function listeNotes() {
+  const f = filtreNotes, zone = document.getElementById("liste-notes"), total = D.degustations.length;
+  const nombre = n => `${nb(n)} note${n > 1 ? "s" : ""}`;
+  const compte = document.getElementById("compte-notes");
+  if (!zone) return void (compte.textContent = "Aucune note");
+  const mots = simple(f.texte).split(/\s+/).filter(Boolean);
+  const recent = (a, b) => b.date.localeCompare(a.date) || b.created_at.localeCompare(a.created_at);
+  const tris = { recent, ancien: (a, b) => recent(b, a), note: (a, b) => (b.note ?? -1) - (a.note ?? -1) || recent(a, b), nom: (a, b) => titre(vinDeNote(a)).localeCompare(titre(vinDeNote(b)), "fr", { numeric: true }) || recent(a, b) };
+  const notes = D.degustations.filter(n => {
+    const v = vinDeNote(n);
+    if (f.couleur && v.couleur !== f.couleur || f.pays && simple(v.pays?.trim()) !== f.pays || f.choix && !CHOIX_NOTES[f.choix][1](n)) return false;
+    if (!mots.length) return true;
+    const t = simple([v.nom, v.producteur, v.appellation, v.region, v.pays, v.millesime, v.cepages, COULEURS[v.couleur], v.spiritueux, v.age, n.vin?.occasion, n.accord, n.commentaire, ...resumeEtapes(n).map(([, x]) => x)].join(" "));
+    return mots.every(m => t.includes(m));
+  }).sort(tris[f.tri]);
+  const filtree = mots.length || f.couleur || f.pays || f.choix;
+  compte.textContent = filtree ? `${nb(notes.length)} sur ${nombre(total)}` : nombre(total);
+  document.querySelectorAll("select[data-filtre-note]").forEach(s => s.classList.toggle("actif", s.dataset.filtreNote !== "tri" && !!s.value));
+  zone.innerHTML = (filtree ? `<p class="effacer"><button class="lien" data-action="effacer-filtres">Effacer les filtres</button></p>` : "") +
+    (notes.length ? `<ul class="notes">${notes.map(n => ligneNote(n, true)).join("")}</ul>` : `<div class="vide"><h2>Aucune dégustation ne correspond</h2><p>Modifiez la recherche ou retirez un filtre.</p></div>`);
+  poserPhotos(zone);
 }
 const THEMES = { auto: ["Automatique", "Suit le réglage du téléphone ou de l'ordinateur"], clair: ["Clair", ""], sombre: ["Sombre", ""] };
 function ecranParametres() {
@@ -607,6 +642,7 @@ const actions = {
     ouvrir(`<h2>Déguster ${esc(titre(v))} ?</h2><p>La fiche se remplit en cochant des cases. Vous pouvez aussi la remplir plus tard depuis la fiche de la bouteille.</p><div class="actions" style="margin-top:1rem"><a class="bouton" href="#deguster-${esc(v.id)}">Remplir la fiche</a><button class="bouton second" data-action="fermer">Plus tard</button></div>`);
   }),
   mouvement: () => dialogueMouvement(vinDe(idCourant())),
+  "effacer-filtres"() { filtreNotes = { ...NOTES_NEUTRE, tri: filtreNotes.tri }; ecranNotes(); },
   "vers-cave": b => dialogueCave(D.degustations.find(n => n.id === b.dataset.id)),
   async "annuler-note"() {
     if ((document.querySelector("[data-form=note]").dataset.touche || prises.length || aRetirer.length) && !await confirmer("Quitter sans enregistrer ?", "Ce que vous avez saisi sur cette fiche sera perdu.", "Quitter")) return;
@@ -768,6 +804,7 @@ document.addEventListener("click", e => {
 });
 document.addEventListener("input", e => {
   if (e.target.closest("[data-form=vin], [data-form=stock], [data-form=note]")) e.target.closest("form").dataset.touche = "1";
+  if (e.target.dataset.filtreNote) { filtreNotes[e.target.dataset.filtreNote] = e.target.value; listeNotes(); return; }
   if (e.target.id === "recherche") { filtre.texte = e.target.value; liste(); }
   if (e.target.id === "couleur") { filtre.couleur = e.target.value; montrerFiltre(); liste(); }
   if (e.target.id === "tri") { filtre.tri = e.target.value; liste(); }

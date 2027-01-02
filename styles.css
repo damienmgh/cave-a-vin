@@ -250,3 +250,5 @@ dialog img { width: 100%; max-height: 68dvh; object-fit: contain; display: block
 .vignettes { grid-column: 1 / -1; display: flex; gap: .5rem; margin-top: .3rem; } .vignettes button { border: 0; padding: 0; background: none; }
 .vierge { margin: -1.1rem 0 1rem; }
 form[data-nature="vin"] .si-spiritueux, form[data-nature="spiritueux"] .si-vin { display: none; }
+.notes-outils { margin-top: .4rem; } .effacer { margin-bottom: .4rem; }
+@media (min-width: 40rem) { .outils.notes-outils { grid-template-columns: repeat(4, 1fr); } .outils.notes-outils label:first-child { grid-column: 1 / -1; } }
